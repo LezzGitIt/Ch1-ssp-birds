@@ -16,11 +16,13 @@ ggplot2::theme_set(cowplot::theme_cowplot())
 source("Scripts/spOcc_fns.R")
 
 # Configuration -----------------------------------------------------------
-## Fit driving the scenarios: the split habitat-conversion model (97 species, corrected land cover of 2026-11-27, canopy-weighted silvopasture within 300 m)
-Occ_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_full1500_f300_cw_split_f2_inits_2026-11-27.rds"
+## Species set: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped)
+Species_set <- "275"
+## Fit driving the scenarios: the split habitat-conversion model (corrected land cover of 2026-11-27, canopy-weighted silvopasture within 300 m), found by species set and fit tag
+Occ_mod_path <- find_fit(Species_set, "full1500_f300_cw_split_f2_inits")
 # Stacked list the multi-season list was built from (one row per surveyed location-period, with the survey ID that links to the landscape metrics) and the multi-season list, for the location and period order of the fit's arrays (which carry no names)
-msOcc_l_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds"
-tmsOcc_l_path <- "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_lc2711.rds"
+msOcc_l_path <- paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_lc2711.rds")
+tmsOcc_l_path <- paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Species_set, "_lc2711.rds")
 # Land cover within 300 m of each point (percent forest, intensive pasture, silvopasture, other) per visit, also used with the point table for the silvopasture type of each silvopasture location (as in the fit)
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
@@ -63,11 +65,12 @@ Ord_k <- 3
 Ord_try <- 20
 Ord_seed <- 123
 
-Out_csv <- "Derived/Excels/Habitat_conversion_summary.csv"
-Out_species_csv <- "Derived/Excels/Habitat_conversion_species.csv"
-Out_locations_csv <- "Derived/Excels/Habitat_conversion_locations.csv"
-Out_landscape_csv <- "Derived/Excels/Habitat_conversion_landscape.csv"
-Fig_dir <- "Figures/Habitat_conversion"
+# Output names carry the species count, so the two species sets' tables and figures sit side by side
+Out_csv <- paste0("Derived/Excels/Habitat_conversion_summary_", Species_set, ".csv")
+Out_species_csv <- paste0("Derived/Excels/Habitat_conversion_species_", Species_set, ".csv")
+Out_locations_csv <- paste0("Derived/Excels/Habitat_conversion_locations_", Species_set, ".csv")
+Out_landscape_csv <- paste0("Derived/Excels/Habitat_conversion_landscape_", Species_set, ".csv")
+Fig_dir <- file.path("Figures/Habitat_conversion", paste0(Species_set, "spp"))
 
 level_labels <- c(Pastizales = "Pasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest")
 level_colors <- c(Pasture = "#eda100", `Live fence` = "#a294f0", `Dispersed trees` = "#3d2a9e", Forest = "#008300")
@@ -354,9 +357,10 @@ conversion_panel <- function(scenarios, title, y_title = "Change in expected spe
 }
 Conversion_plots <- map(c(plain = FALSE, overall = TRUE), \(overall) {
   y_limits <- if (overall) Rich_limits_overall else Rich_limits
-  patchwork::wrap_plots(conversion_panel(Disc_scenarios, "Point count circle (50 m)", y_limits = y_limits) + theme(legend.position = "none"), conversion_panel(Buffer_scenarios, "Within 300 m", y_title = NULL, overall = overall, y_limits = y_limits, label_size = 2.7), widths = c(1, 1)) +
-    patchwork::plot_annotation(tag_levels = "a") &
-    theme(plot.tag = element_text(size = 16, face = "bold"))
+  # Tag style set on each panel rather than with patchwork's `&`, which fails with ggplot2 4.0 under patchwork 1.3.0
+  tag_theme <- theme(plot.tag = element_text(size = 16, face = "bold"))
+  patchwork::wrap_plots(conversion_panel(Disc_scenarios, "Point count circle (50 m)", y_limits = y_limits) + theme(legend.position = "none") + tag_theme, conversion_panel(Buffer_scenarios, "Within 300 m", y_title = NULL, overall = overall, y_limits = y_limits, label_size = 2.7) + tag_theme, widths = c(1, 1)) +
+    patchwork::plot_annotation(tag_levels = "a")
 })
 ggsave(file.path(Fig_dir, "Habitat_conversion_richness.png"), Conversion_plots$plain, width = 14, height = 5.5, bg = "white")
 print(Conversion_plots$plain)
@@ -382,17 +386,20 @@ print(Before_after_plot)
 ## Species: change in occupancy at the converted points of the point-count-circle scenarios, pasture-to-type scenarios beside type-to-pasture ones, ordered by the pasture-to-dispersed-trees change
 Sp_df <- filter(Species, Scenario %in% Disc_scenarios) %>%
   mutate(Type = if_else(Scenario %in% c("disc_pasture_to_lf", "disc_lf_to_pasture"), "Live fence", "Dispersed trees"), Direction = factor(if_else(str_detect(Scenario, "^disc_pasture"), "Pasture to silvopasture type", "Silvopasture type to pasture"), levels = c("Pasture to silvopasture type", "Silvopasture type to pasture")), Species = str_replace(Species, "_", " "))
-Sp_order <- filter(Sp_df, Scenario == "disc_pasture_to_dt") %>% arrange(dPsi_median) %>% pull(Species)
-Species_plot <- ggplot(mutate(Sp_df, Species = factor(Species, levels = Sp_order)), aes(x = dPsi_median, y = Species, color = Type)) +
-  geom_vline(xintercept = 0, linetype = "dashed", color = "grey50") +
-  geom_pointrange(aes(xmin = dPsi_low, xmax = dPsi_high), size = 0.15, linewidth = 0.4, position = position_dodge(width = 0.6)) +
-  facet_wrap(vars(Direction)) +
-  scale_color_manual(values = level_colors, name = "Silvopasture type") +
-  labs(x = "Change in occupancy probability", y = NULL) +
-  theme_bw() +
-  theme(axis.text.y = element_text(face = "italic", size = 6), legend.position = "bottom")
-ggsave(file.path(Fig_dir, "Habitat_conversion_species.png"), Species_plot, width = 8, height = 12, bg = "white")
-print(Species_plot)
+## Drawn for the 97-species set only: at 275 species one row per species is unreadable (the species table still holds every species)
+if (Species_set == "97") {
+  Sp_order <- filter(Sp_df, Scenario == "disc_pasture_to_dt") %>% arrange(dPsi_median) %>% pull(Species)
+  Species_plot <- ggplot(mutate(Sp_df, Species = factor(Species, levels = Sp_order)), aes(x = dPsi_median, y = Species, color = Type)) +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "grey50") +
+    geom_pointrange(aes(xmin = dPsi_low, xmax = dPsi_high), size = 0.15, linewidth = 0.4, position = position_dodge(width = 0.6)) +
+    facet_wrap(vars(Direction)) +
+    scale_color_manual(values = level_colors, name = "Silvopasture type") +
+    labs(x = "Change in occupancy probability", y = NULL) +
+    theme_bw() +
+    theme(axis.text.y = element_text(face = "italic", size = 6), legend.position = "bottom")
+  ggsave(file.path(Fig_dir, "Habitat_conversion_species.png"), Species_plot, width = 8, height = 12, bg = "white")
+  print(Species_plot)
+}
 
 ## Context dependence: change at each converted location in the point-count-circle scenarios against its canopy cover within 1.5 km, silvopasture canopy within 300 m and rainfall, with a straight line through the location medians of each scenario
 Ssp_label <- c(Ssp_cw = "Silvopasture canopy within 300 m (%)", Ssp_cw_ring = "Silvopasture canopy 50-300 m (%)")[[Ssp_col]]
