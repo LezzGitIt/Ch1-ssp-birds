@@ -66,9 +66,9 @@ library(magick)
 
 # Load data -----------------------------------------------------------------
 # Fitted model and the data list it was fitted to (stacked msOcc_l_* or multi-season tmsOcc_l_*); model_tag names the cache, so a different model never reads another model's ordinations
-Occ_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_split_hinge_f2_inits_2026-11-15.rds"
-data_l_path <- "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_98_hab_fix.rds"
-model_tag <- paste0("temporal_split_hinge_f2_inits_98", if (community_state == "psi") "_psi")
+Occ_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_f2_inits_2026-11-27.rds"
+data_l_path <- "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_lc2711.rds"
+model_tag <- paste0("add_split_f2_inits_97", if (community_state == "psi") "_psi")
 Occ_mod <- readRDS(Occ_mod_path)
 state_samples <- Occ_mod[[paste0(community_state, ".samples")]]
 data_l <- readRDS(data_l_path)

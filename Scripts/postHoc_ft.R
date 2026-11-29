@@ -16,17 +16,18 @@ set.seed(20261105)
 Ft <- read_csv("../Fd-pd/Derived/Functional_traits_ch1.csv")
 
 # Occupancy model output
-Occ_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_prec_hinge_f2_inits_2026-11-08.rds"
+# The DAG base model on the corrected land cover (Multi_spp_100 row 145), with silvopasture split into live fence and dispersed trees
+Occ_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_f2_inits_2026-11-27.rds"
 Occ_mod <- readRDS(Occ_mod_path)
 # Stacked list the model's data were built from, for the distance-to-forest scaling and forest's reference depth
-msOcc_l_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds"
+msOcc_l_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds"
 source("Scripts/spOcc_fns.R")
 
 # Contrasts ---------------------------------------------------------------
-# Species' habitat effects regressed on traits: silvopasture vs pasture and silvopasture vs forest, each on the logit scale within each draw
-contrasts <- c("Ssp_vs_pasture", "Ssp_vs_forest")
+# Species' habitat effects regressed on traits: each silvopasture type (live fence, dispersed trees) vs pasture and vs forest, each on the logit scale within each draw (user, 2026-11-28: the two types separately)
+contrasts <- c("Lf_vs_pasture", "Dt_vs_pasture", "Lf_vs_forest", "Dt_vs_forest")
 ### Habitats compared at a distance to the forest edge each one's data support, as in the marginal-effects figures and the report: pasture and silvopasture at a shared distance outside forest, forest at its median depth inside forest
-# Silvopasture vs pasture is the HabitatSsp coefficient, as both open habitats share the reference distance and distance enters additively; silvopasture vs forest is (HabitatSsp + Dist_open slope x reference distance) minus (HabitatBosque + Dist_inside slope x reference depth), since the raw HabitatSsp minus HabitatBosque compares them at the forest edge, where no pasture point lies
+# A silvopasture type vs pasture is that type's Habitat_split coefficient, as the open habitats share the reference distance and distance enters additively; a type vs forest is (its coefficient + Dist_open slope x reference distance) minus (Habitat_splitBosque + Dist_inside slope x reference depth), since the raw HabitatSsp minus HabitatBosque compares them at the forest edge, where no pasture point lies
 Ref_open_m <- 100
 
 # Format ------------------------------------------------------------------
@@ -39,12 +40,15 @@ d_in <- Ref_depth_m / Dist_scaling$SD
 # Rows correspond to the posterior MCMC samples and the columns correspond to species
 beta_draws <- as.data.frame(as.matrix(Occ_mod$beta.samples))
 species_draws <- function(term) beta_draws %>% select(starts_with(paste0(term, "-"))) %>% rename_with(~str_remove(., paste0(term, "-")))
+forest_draws <- species_draws("Habitat_splitBosque") + species_draws("Dist_inside") * d_in
 y_draws_l <- list(
-  Ssp_vs_pasture = species_draws("HabitatSsp"),
-  Ssp_vs_forest = (species_draws("HabitatSsp") + species_draws("Dist_open") * d_open) - (species_draws("HabitatBosque") + species_draws("Dist_inside") * d_in)
+  Lf_vs_pasture = species_draws("Habitat_splitLive_fence"),
+  Dt_vs_pasture = species_draws("Habitat_splitDispersed_trees"),
+  Lf_vs_forest = species_draws("Habitat_splitLive_fence") + species_draws("Dist_open") * d_open - forest_draws,
+  Dt_vs_forest = species_draws("Habitat_splitDispersed_trees") + species_draws("Dist_open") * d_open - forest_draws
 )[contrasts]
-# Species order (and the threatened-species section) from the silvopasture vs pasture draws
-y_draws <- y_draws_l$Ssp_vs_pasture
+# Species order (and the threatened-species section) from the mean of the two silvopasture types' effects vs pasture
+y_draws <- (y_draws_l$Lf_vs_pasture + y_draws_l$Dt_vs_pasture) / 2
 
 # >PCA --------------------------------------------------------------------
 # PCA of bill morph
