@@ -3,7 +3,7 @@
 
 # User toggles ------------------------------------------------------------
 # Species set ("97" = species detected on at least 19 visits, "275" = all species, range-clipped) and the fit to ordinate (spOccupancy_temporal.R's fit tag), on the land cover as corrected on 2026-11-27
-Species_set <- "97"
+Species_set <- "275"
 Fit_tag <- "add_split_f2_inits"
 K <- 50       # number of posterior draws to ordinate
 # Community state ordinated: "z" = the latent occupancy states (presence/absence per draw, imputing undetected presences), "psi" = the occupancy probabilities (smooth, so they can be compared with the habitat-conversion scenario ordination, which needs psi because z cannot respond to a counterfactual); "psi" adds '_psi' to every cache, table and figure name

@@ -17,7 +17,7 @@ Ft <- read_csv("../Fd-pd/Derived/Functional_traits_ch1.csv")
 
 # Occupancy model output
 ## Species set: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped)
-Species_set <- "97"
+Species_set <- "275"
 source("Scripts/spOcc_fns.R")
 # The DAG base model on the corrected land cover (Multi_spp_100 row 145), with silvopasture split into live fence and dispersed trees
 Occ_mod_path <- find_fit(Species_set, "add_split_f2_inits")
