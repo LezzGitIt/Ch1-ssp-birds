@@ -16,12 +16,14 @@ set.seed(20261105)
 Ft <- read_csv("../Fd-pd/Derived/Functional_traits_ch1.csv")
 
 # Occupancy model output
+## Species set: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped)
+Species_set <- "97"
+source("Scripts/spOcc_fns.R")
 # The DAG base model on the corrected land cover (Multi_spp_100 row 145), with silvopasture split into live fence and dispersed trees
-Occ_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_f2_inits_2026-11-27.rds"
+Occ_mod_path <- find_fit(Species_set, "add_split_f2_inits")
 Occ_mod <- readRDS(Occ_mod_path)
 # Stacked list the model's data were built from, for the distance-to-forest scaling and forest's reference depth
-msOcc_l_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds"
-source("Scripts/spOcc_fns.R")
+msOcc_l_path <- paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_lc2711.rds")
 
 # Contrasts ---------------------------------------------------------------
 # Species' habitat effects regressed on traits: each silvopasture type (live fence, dispersed trees) vs pasture and vs forest, each on the logit scale within each draw (user, 2026-11-28: the two types separately)

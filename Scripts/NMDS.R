@@ -2,6 +2,9 @@
 # NMDS of bird community composition by Habitat (Pastizales/Ssp/Bosque) in Meta, built from posterior draws of the fitted occupancy model's latent occupancy state (z.samples; or the occupancy probabilities, psi.samples, via community_state) rather than raw detections. A reference ordination is fit on the across-draw mean *dissimilarity matrix* (each draw's own Bray-Curtis distance matrix, averaged element-wise - not a distance matrix computed from the mean occupancy data, which isn't equivalent since Bray-Curtis is a nonlinear function of the input); each individual posterior draw is ordinated separately and Procrustes-rotated onto that reference, so the K per-habitat ellipses show how much the model's own estimation uncertainty shifts community composition, all on one comparable set of axes.
 
 # User toggles ------------------------------------------------------------
+# Species set ("97" = species detected on at least 19 visits, "275" = all species, range-clipped) and the fit to ordinate (spOccupancy_temporal.R's fit tag), on the land cover as corrected on 2026-11-27
+Species_set <- "97"
+Fit_tag <- "add_split_f2_inits"
 K <- 50       # number of posterior draws to ordinate
 # Community state ordinated: "z" = the latent occupancy states (presence/absence per draw, imputing undetected presences), "psi" = the occupancy probabilities (smooth, so they can be compared with the habitat-conversion scenario ordination, which needs psi because z cannot respond to a counterfactual); "psi" adds '_psi' to every cache, table and figure name
 community_state <- "z"
@@ -63,12 +66,13 @@ library(vegan)
 library(ggrepel)
 library(ggimage)
 library(magick)
+source("Scripts/spOcc_fns.R")
 
 # Load data -----------------------------------------------------------------
 # Fitted model and the data list it was fitted to (stacked msOcc_l_* or multi-season tmsOcc_l_*); model_tag names the cache, so a different model never reads another model's ordinations
-Occ_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_f2_inits_2026-11-27.rds"
-data_l_path <- "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_lc2711.rds"
-model_tag <- paste0("add_split_f2_inits_97", if (community_state == "psi") "_psi")
+Occ_mod_path <- find_fit(Species_set, Fit_tag)
+data_l_path <- paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Species_set, "_lc2711.rds")
+model_tag <- paste0(Fit_tag, "_", Species_set, if (community_state == "psi") "_psi")
 Occ_mod <- readRDS(Occ_mod_path)
 state_samples <- Occ_mod[[paste0(community_state, ".samples")]]
 data_l <- readRDS(data_l_path)

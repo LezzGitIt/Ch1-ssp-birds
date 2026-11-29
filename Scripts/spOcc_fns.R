@@ -218,6 +218,14 @@ summarize_fit <- function(fit, save_path = NULL, gof = FALSE, gof_draws = 200, g
   out
 }
 
+## Fit lookup
+# Path of the one saved fit named Occ_mod_<n_species>spp_<fit_tag>_<date>.rds in fit_dir, so a script can name a fit by species set and model without knowing the date it was fitted on (e.g. a fit made on another machine); stops if there is none or more than one, rather than picking the newest
+find_fit <- function(n_species, fit_tag, fit_dir = "Derived/Rdata/Model_output/Temporal") {
+  fits <- list.files(fit_dir, pattern = paste0("^Occ_mod_", n_species, "spp_", fit_tag, "_\\d{4}-\\d{2}-\\d{2}\\.rds$"), full.names = TRUE)
+  if (length(fits) != 1) stop(length(fits), " fits match Occ_mod_", n_species, "spp_", fit_tag, "_<date>.rds in ", fit_dir, if (length(fits) > 1) paste0(": ", paste(basename(fits), collapse = ", ")))
+  fits
+}
+
 ## Multi-season fitting
 # Fill the unsurveyed cells (NA) of a site x period covariate matrix with the location's value from its nearest surveyed period, ties going to the earlier period
 fill_nearest_period <- function(m) {

@@ -11,10 +11,12 @@ ggplot2::theme_set(cowplot::theme_cowplot())
 source("Scripts/spOcc_fns.R")
 
 # Configuration -----------------------------------------------------------
-## Which fits to plot, one data list per run, because the observed ranges and the scaling come from the stacked list the fits were built from: "lc2711" = the 97-species fits on the land cover as corrected on 2026-11-27 (Lc2711_specs below); "hab_fix" = the 98-species fits on the earlier land cover (plot_specs below, plus the distance and multi-panel figures)
+## Which fits to plot, one data list per run, because the observed ranges and the scaling come from the stacked list the fits were built from: "lc2711" = the fits on the land cover as corrected on 2026-11-27 (Lc2711_specs below); "hab_fix" = the 98-species fits on the earlier land cover (plot_specs below, plus the distance and multi-panel figures)
 Run_set <- "lc2711"
+## Species set of the "lc2711" fits: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped)
+Species_set <- "97"
 # Stacked list the multi-season fits were built from (spOccupancy_temporal.R)
-msOcc_l_path <- c(lc2711 = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds", hab_fix = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds")[[Run_set]]
+msOcc_l_path <- c(lc2711 = paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_lc2711.rds"), hab_fix = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds")[[Run_set]]
 # Landscape-metrics table (forest cover within 300 m; survey ID to location code) and the wrangling repo's site table (silvopasture type per location), for Forest_300 and Habitat_split
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
@@ -44,22 +46,30 @@ plot_specs <- tribble(
   "soe_full1500_f300_rip",   "Derived/Rdata/Model_output/Temporal/Scale_of_effect/Occ_mod_98spp_soe_full1500_f300_rip_2026-11-22.rds", NA, "Habitat"
 )
 ## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts, the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
-Lc2711_paths <- c(base = "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_f2_inits_2026-11-27.rds", conversion = "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_full1500_f300_cw_split_f2_inits_2026-11-27.rds", time = "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_year_f2_inits_2026-11-28.rds")
+## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
+Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits")
+Lc2711_models <- c("base", "conversion", "time")
+Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag)) else character(0)
+# Figure tags carry the species count, so the two species sets' figures sit side by side
+Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
 Lc2711_specs <- tribble(
-  ~model_tag,                   ~Occ_mod_path,                                                                                      ~focal_cont,   ~focal_cat,
-  "add_split_97",               Lc2711_paths[["base"]],                                                                             NA,            "Habitat_split",
-  "add_split_year_97",          Lc2711_paths[["time"]],                                                                             "Year_cont",   "Habitat_split",
-  "full1500_f300_cw_split_97",  "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_full1500_f300_cw_split_f2_inits_2026-11-27.rds", NA,            "Habitat_split",
-  "full1500_f300_cw_split_97",  "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_full1500_f300_cw_split_f2_inits_2026-11-27.rds", "Cover_h1500", "Habitat_split",
-  "full1500_f300_cw_split_97",  "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_full1500_f300_cw_split_f2_inits_2026-11-27.rds", "Ssp_cw",      "Habitat_split",
-  "full1500_f300_cw_split_97",  "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_full1500_f300_cw_split_f2_inits_2026-11-27.rds", "Tot_prec",    "Habitat_split"
-)
+  ~fit,          ~focal_cont,   ~focal_cat,
+  "base",        NA,            "Habitat_split",
+  "time",        "Year_cont",   "Habitat_split",
+  "conversion",  NA,            "Habitat_split",
+  "conversion",  "Cover_h1500", "Habitat_split",
+  "conversion",  "Ssp_cw",      "Habitat_split",
+  "conversion",  "Tot_prec",    "Habitat_split"
+) %>%
+  filter(fit %in% Lc2711_models) %>%
+  mutate(model_tag = Lc2711_tags[fit], Occ_mod_path = Lc2711_paths[fit], .before = 1) %>%
+  select(model_tag, Occ_mod_path, focal_cont, focal_cat)
 if (Run_set == "lc2711") plot_specs <- Lc2711_specs
 # Canopy-weighted silvopasture within 300 m per survey (written by the silvopasture-canopy script), for the canopy-weighted fits
 Ssp_canopy_path <- "Derived/Excels/Ssp_canopy_by_survey.csv"
 # Figures go to a subfolder of Fig_root by model family: the habitat-conversion model the scenarios use, the earlier scale-of-effect fits, and (any tag not listed) the hinge-coded model set with its multi-panel figures
 Fig_root <- "Figures/Marginal_effects"
-Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", full1500_f300_cw_split_97 = "Habitat_conversion", add_split_97 = "Base_model", add_split_year_97 = "Base_model", soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
+Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(c("Habitat_conversion", "Base_model", "Base_model"), Lc2711_tags[c("conversion", "base", "time")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
 Hinge_dir <- file.path(Fig_root, "Hinge_models")
 walk(file.path(Fig_root, unique(c(Fig_subdirs, "Hinge_models"))), \(d) dir.create(d, showWarnings = FALSE, recursive = TRUE))
 # Ring cover, woody canopy height and mean survey date per surveyed row (written by the scale-of-effect script), for the scale-of-effect fits, and the radius their terms use
@@ -381,7 +391,7 @@ if (Run_set == "hab_fix") {
 
 # Corrected land cover: distance to the forest edge and the context figure ----
 ### The habitat-conversion model's distance terms on one signed axis in metres (negative = inside forest): pasture, live fence and dispersed trees share the slope outside forest (Dist_open) and differ only in their habitat step, forest has its own slope inside (Dist_inside); every other covariate at its mean (0 on the scaled axis), so the habitat interactions drop out
-if (Run_set == "lc2711") {
+if (Run_set == "lc2711" && "conversion" %in% Lc2711_models) {
   Conv_mod <- readRDS(Lc2711_paths[["conversion"]])
   conv_cols <- dimnames(Conv_mod$X)[[3]]
   Dist_obs_split <- tibble(Habitat = as.character(covs$Habitat_split), Dist_m = covs$Dist_forest * Dist_scaling$SD + Dist_scaling$Mean) %>%
@@ -408,12 +418,12 @@ if (Run_set == "lc2711") {
     annotate("text", x = c(-5, 5), y = Inf, label = c("inside forest", "outside forest"), hjust = c(1, 0), vjust = 1.5, size = 3.5, color = "grey40") +
     labs(x = axis_labels["Dist_forest"], y = "Mean occupancy across species", color = NULL, fill = NULL) +
     theme_bw()
-  ggsave(file.path(Fig_root, "Habitat_conversion", "marginal_full1500_f300_cw_split_97_habitat_split_dist_forest.png"), marginal_dist_conv, width = 8, height = 5.5, bg = "white")
+  ggsave(file.path(Fig_root, "Habitat_conversion", paste0("marginal_", Lc2711_tags[["conversion"]], "_habitat_split_dist_forest.png")), marginal_dist_conv, width = 8, height = 5.5, bg = "white")
   print(marginal_dist_conv)
 
   ## Context figure: precipitation, landscape canopy cover within 1.5 km and distance to the forest edge, side by side, with the y title on the left panel only and one shared legend above
-  conv_plots <- marginal_plots[names(marginal_plots) == "full1500_f300_cw_split_97"]
-  conv_by_focal <- set_names(conv_plots, Lc2711_specs$focal_cont[Lc2711_specs$model_tag == "full1500_f300_cw_split_97"])
+  conv_plots <- marginal_plots[names(marginal_plots) == Lc2711_tags[["conversion"]]]
+  conv_by_focal <- set_names(conv_plots, Lc2711_specs$focal_cont[Lc2711_specs$model_tag == Lc2711_tags[["conversion"]]])
   context_conv <- list(prec = conv_by_focal$Tot_prec + labs(x = "Annual precipitation (mm)"), cover = conv_by_focal$Cover_h1500 + labs(x = "Canopy cover within 1.5 km (%)"), dist = marginal_dist_conv + labs(x = "Distance to forest edge (m)")) %>%
     map(\(p) p + theme(axis.title = element_text(size = 11), legend.position = "top"))
   conv_legend <- cowplot::get_plot_component(context_conv$prec, "guide-box-top")
@@ -421,6 +431,6 @@ if (Run_set == "lc2711") {
   context_conv[c("cover", "dist")] <- map(context_conv[c("cover", "dist")], \(p) p + labs(y = NULL))
   context_conv_grid <- patchwork::wrap_plots(context_conv, ncol = 3) + patchwork::plot_annotation(tag_levels = "a") & theme(plot.tag.location = "margin")
   context_conv_fig <- cowplot::plot_grid(conv_legend, context_conv_grid, ncol = 1, rel_heights = c(0.08, 1))
-  ggsave(file.path(Fig_root, "Habitat_conversion", "marginal_full1500_f300_cw_split_97_context_panel.png"), context_conv_fig, width = 12, height = 4.2, bg = "white")
+  ggsave(file.path(Fig_root, "Habitat_conversion", paste0("marginal_", Lc2711_tags[["conversion"]], "_context_panel.png")), context_conv_fig, width = 12, height = 4.2, bg = "white")
   print(context_conv_fig)
 }
