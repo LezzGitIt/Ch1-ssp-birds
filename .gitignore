@@ -94,3 +94,7 @@ Docs/
 
 # Presentation decks (figure sources kept local)
 *.pptx
+
+# Reports written only for my own understanding (not headed for a manuscript) stay local
+Scripts/qmd/Grid_simulation_report.qmd
+Scripts/qmd/Scale_of_effect_report.qmd

@@ -19,7 +19,7 @@ Radii_m <- c(150, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000)
 Ring_inner_m <- 50
 
 ## Inputs: the stacked list the multi-season list was built from (one row per location x year-group x season), and the wrangling repo's survey and site tables
-msOcc_l_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds"
+msOcc_l_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds"
 Wrangling_excels <- "../Ssp-bird-data-wrangling/Derived/Excels/"
 
 ## Canopy rasters: farm x year clips made by Farm_diversity's canopy-buffer script (10.5 km around each farm's points); a missing clip is cropped from the national raster instead
@@ -42,12 +42,15 @@ Height_rings_csv <- "Derived/Excels/Canopy_height_rings_by_location.csv"
 Fit_covs_csv <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
 Fig_dir <- "Figures/Scale_of_effect"
 
-## Fits to run, from the command line: 'baseline', 'r<radius>' (e.g. r300), 'h<radius>' / 'ha<radius>' (cover-by-height fits), or 'smoke' (10 batches, 1 chain, with the 1 km ring; checks the model terms); none when the script is sourced
+## Fits to run, from the command line: 'baseline', 'r<radius>' (e.g. r300), 'h<radius>' / 'ha<radius>' (cover-by-height fits), or 'smoke' (10 batches, 1 chain, with the 1 km ring; checks the model terms), or 'traits' (species canopy responses by habitat density, last section); none when the script is sourced
 run_sections <- commandArgs(trailingOnly = TRUE)
 
+## Radii whose species-level canopy coefficients are regressed on habitat density ('traits'): one small, one near the ~1 km median scale for birds, one large (2026-11-10)
+Trait_radii_m <- c(150, 1000, 5000)
+Traits_csv <- "../Fd-pd/Derived/Functional_traits_ch1.csv"
 
 ## Primary model (Multi_spp_100 row 107) with the mean-survey-date coding in place of Year1: distance to the forest edge hinge-coded (Dist_open outside forest, Dist_inside inside it), 2 spatial factors with the loadings started at row 90's posterior means; every fit here is this model plus at most one ring term, all with the same seed
-tmsOcc_l_path <- "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_98_hab_fix.rds"
+tmsOcc_l_path <- "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_lc2711.rds"
 Lambda_inits_path <- "Derived/Rdata/Model_output/Temporal/lambda_inits_prec_nofarm_long_f2.rds"
 Primary_occ_formula <- ~ Habitat * Tot_prec + Dist_open + Dist_inside + ssp + Year_cont
 ## MCMC: 24,000 iterations with 12,000 burn-in, thinned by 30 (400 kept per chain, the most the species x site x period arrays allow in memory), 40% of the 60,000 iterations of row 107; row 107 refitted at this length matched it (all community coefficients within 0.08 posterior SD, max community Rhat 1.04, minimum community ESS 198; 2026-11-09)
@@ -73,6 +76,16 @@ ring_means <- function(disc_sums, inner_m) {
     select(Id_survey_no_dc, Raster_year, Radius_m, Canopy_cover_ring) %>%
     arrange(Id_survey_no_dc, Raster_year, Radius_m)
 }
+# Per-location ring values cached in a CSV: extract only the location x raster-year combinations the cache lacks (all of them when there is no cache yet), append them and rewrite the cache, so a change in the surveyed rows does not redo every extraction
+cached_extract <- function(cache_csv, loc_years, extract_fn) {
+  cached <- if (file.exists(cache_csv)) readr::read_csv(cache_csv, show_col_types = FALSE) else NULL
+  missing <- if (is.null(cached)) loc_years else dplyr::anti_join(loc_years, cached, by = c("Id_survey_no_dc", "Raster_year"))
+  if (nrow(missing) == 0) return(cached)
+  message(basename(cache_csv), ": extracting ", nrow(missing), " location x raster-year combinations")
+  out <- dplyr::bind_rows(cached, extract_fn(missing)) |> dplyr::arrange(Id_survey_no_dc, Raster_year, Radius_m)
+  readr::write_csv(out, cache_csv)
+  out
+}
 
 # Load data ----
 ## Surveyed rows of the model, with the survey year taken as in the wrangling script (latest year within a location x year-group x season) and snapped to the nearest raster year (2025-26 surveys use 2024)
@@ -96,13 +109,9 @@ stopifnot(!anyNA(Rows$Year), !anyNA(Rows$Long))
 Loc_years <- Rows %>% distinct(Id_survey_no_dc, Id_scr, Long, Lat, Raster_year)
 
 # Extract canopy cover in rings ----
-### Run once, then read from the CSV. Ring mean = (canopy sum in the outer disc - sum in the inner disc) / (cell count outer - cell count inner), with exactextractr's coverage-weighted sums and counts, so every ring is exactly its own disc minus that point's inner disc (geometric erasing would also cut out neighbouring points' inner discs).
-if (file.exists(Rings_csv)) {
-  Canopy_rings <- read_csv(Rings_csv, show_col_types = FALSE)
-  Canopy_rings <- filter(Canopy_rings, Radius_m %in% Radii_m)
-  stopifnot(setequal(unique(Canopy_rings$Radius_m), Radii_m), nrow(anti_join(Loc_years, Canopy_rings, by = c("Id_survey_no_dc", "Raster_year"))) == 0)
-} else {
-  Disc_sums <- Loc_years %>%
+### Extracted once per location x raster year and cached in the CSV. Ring mean = (canopy sum in the outer disc - sum in the inner disc) / (cell count outer - cell count inner), with exactextractr's coverage-weighted sums and counts, so every ring is exactly its own disc minus that point's inner disc (geometric erasing would also cut out neighbouring points' inner discs).
+Canopy_rings <- cached_extract(Rings_csv, Loc_years, \(locs) {
+  locs %>%
     group_split(Id_scr, Raster_year) %>%
     map(\(grp) {
       pts <- terra::vect(grp, geom = c("Long", "Lat"), crs = "EPSG:4326")
@@ -123,16 +132,15 @@ if (file.exists(Rings_csv)) {
           mutate(Id_survey_no_dc = grp$Id_survey_no_dc, Raster_year = grp$Raster_year, Radius_m = radius)
       }) %>% list_rbind()
     }) %>%
-    list_rbind()
+    list_rbind() %>%
+    ring_means(Ring_inner_m)
+}) %>%
+  filter(Radius_m %in% Radii_m)
+stopifnot(setequal(unique(Canopy_rings$Radius_m), Radii_m), !anyNA(Canopy_rings$Canopy_cover_ring))
 
-  Canopy_rings <- ring_means(Disc_sums, Ring_inner_m)
-  write_csv(Canopy_rings, Rings_csv)
-}
-stopifnot(!anyNA(Canopy_rings$Canopy_cover_ring))
-
-## Wider rings, run once: the same ring means from each raster year's national map, cropped around that year's locations
-if (!file.exists(Rings_wide_csv)) {
-  Loc_years %>%
+## Wider rings, cached the same way: the same ring means from each raster year's national map, cropped around that year's locations
+invisible(cached_extract(Rings_wide_csv, Loc_years, \(locs) {
+  locs %>%
     group_split(Raster_year) %>%
     map(\(grp) {
       pts <- terra::vect(grp, geom = c("Long", "Lat"), crs = "EPSG:4326")
@@ -143,17 +151,13 @@ if (!file.exists(Rings_wide_csv)) {
       }) %>% list_rbind()
     }) %>%
     list_rbind() %>%
-    ring_means(Ring_inner_m) %>%
-    write_csv(Rings_wide_csv)
-}
+    ring_means(Ring_inner_m)
+}))
 
 # Extract canopy height in rings ----
-### Run once, for every radius including the widest, from each raster year's national cover and height maps cropped around that year's locations. Per pixel, cover share c (0-1) and height h (m); per disc, coverage-weighted sums of c, c x h and c x [h >= threshold], differenced to rings as for cover. Woody canopy height = ring sum of c x h / ring sum of c (mean height weighted by each pixel's cover; undefined in a ring with no canopy); tall-canopy cover = ring sum of c x [h >= threshold] / ring cell count; ring cover is recomputed the same way as a check against the cover rings.
-if (file.exists(Height_rings_csv)) {
-  Height_rings <- read_csv(Height_rings_csv, show_col_types = FALSE)
-  stopifnot(all(c(Radii_m, Height_fit_radii_m, Wide_radii_m) %in% Height_rings$Radius_m), nrow(anti_join(Loc_years, Height_rings, by = c("Id_survey_no_dc", "Raster_year"))) == 0)
-} else {
-  Height_rings <- Loc_years %>%
+### Extracted once per location x raster year (cached like the cover rings), for every radius including the widest, from each raster year's national cover and height maps cropped around that year's locations. Per pixel, cover share c (0-1) and height h (m); per disc, coverage-weighted sums of c, c x h and c x [h >= threshold], differenced to rings as for cover. Woody canopy height = ring sum of c x h / ring sum of c (mean height weighted by each pixel's cover; undefined in a ring with no canopy); tall-canopy cover = ring sum of c x [h >= threshold] / ring cell count; ring cover is recomputed the same way as a check against the cover rings.
+Height_rings <- cached_extract(Height_rings_csv, Loc_years, \(locs) {
+  locs %>%
     group_split(Raster_year) %>%
     map(\(grp) {
       pts <- terra::vect(grp, geom = c("Long", "Lat"), crs = "EPSG:4326")
@@ -179,10 +183,9 @@ if (file.exists(Height_rings_csv)) {
     ) %>%
     rename_with(\(x) paste0(sub("sum.", "", x, fixed = TRUE), "_ring"), starts_with("sum.Tall_cover_")) %>%
     select(Id_survey_no_dc, Raster_year, Radius_m, Canopy_cover_check, Canopy_height_woody_ring, starts_with("Tall_cover_")) %>%
-    mutate(across(-c(Id_survey_no_dc, Raster_year, Radius_m), \(x) round(x, 3))) %>%
-    arrange(Id_survey_no_dc, Raster_year, Radius_m)
-  write_csv(Height_rings, Height_rings_csv)
-}
+    mutate(across(-c(Id_survey_no_dc, Raster_year, Radius_m), \(x) round(x, 3)))
+})
+stopifnot(all(c(Radii_m, Height_fit_radii_m, Wide_radii_m) %in% Height_rings$Radius_m))
 
 # Covariate diagnostics across radii ----
 Rows_rings <- Rows %>%
@@ -502,4 +505,79 @@ if (exists("Baseline_waic") && length(Height_summary_files) > 0) {
   print(height_interaction_plot)
 
   print(Height_comparison, n = Inf, width = Inf)
+}
+
+# Species canopy responses by habitat density ----
+### Do forest and open-country species respond to canopy cover at different scales? For each radius in Trait_radii_m, the species' canopy coefficients (all posterior draws) are regressed on AVONET habitat density (Dense = reference, Semi-open, Open) with spOccupancy's postHocLM, which carries the occupancy-model uncertainty into the trait model. Species draws are cached once per radius (loading each ~1.9 GB fit), so later runs read only the cache.
+if ("traits" %in% run_sections) {
+  set.seed(20261110)
+  Traits <- read_csv(Traits_csv, show_col_types = FALSE) %>%
+    distinct(Species_ayerbe, Habitat.Density) %>%
+    mutate(Habitat.Density = factor(Habitat.Density, levels = c("Dense", "Semi_open", "Open")))
+
+  Trait_fits <- map(set_names(Trait_radii_m), \(radius) {
+    ring_term <- paste0("Canopy_r", radius)
+    cache_path <- file.path(Primary_fit_settings$out_dir, paste0("Species_canopy_draws_r", radius, ".rds"))
+    if (!file.exists(cache_path)) {
+      fit_path <- list.files(Primary_fit_settings$out_dir, pattern = paste0("^Occ_mod_98spp_soe_r", radius, "_[0-9-]+\\.rds$"), full.names = TRUE)
+      stopifnot(length(fit_path) == 1)
+      beta <- readRDS(fit_path)$beta.samples
+      draws <- beta[, startsWith(colnames(beta), paste0(ring_term, "-")), drop = FALSE]
+      colnames(draws) <- str_remove(colnames(draws), paste0("^", ring_term, "-"))
+      saveRDS(as.matrix(draws), cache_path)
+      rm(beta)
+      gc()
+    }
+    draws <- readRDS(cache_path)
+    covs <- tibble(Species_ayerbe = str_replace(colnames(draws), "_", " ")) %>%
+      left_join(Traits, by = "Species_ayerbe", relationship = "one-to-one")
+    stopifnot(!anyNA(covs$Habitat.Density))
+    spOccupancy::postHocLM(formula = ~ Habitat.Density, data = list(y = draws, covs = covs))
+  })
+
+  ## Group means of the canopy coefficient (logit, per SD of that radius's ring cover) and the Semi-open / Open contrasts with Dense, per radius
+  Trait_summary <- imap(Trait_fits, \(fit, radius) {
+    b <- as.matrix(fit$beta.samples)
+    group_draws <- cbind(Dense = b[, "(Intercept)"], Semi_open = b[, "(Intercept)"] + b[, "Habitat.DensitySemi_open"], Open = b[, "(Intercept)"] + b[, "Habitat.DensityOpen"], `Semi_open - Dense` = b[, "Habitat.DensitySemi_open"], `Open - Dense` = b[, "Habitat.DensityOpen"])
+    tibble(Radius_m = as.numeric(radius), Term = colnames(group_draws), Median = apply(group_draws, 2, median), Lower = apply(group_draws, 2, quantile, 0.025), Upper = apply(group_draws, 2, quantile, 0.975), P_positive = colMeans(group_draws > 0), Bayes_R2 = median(as.numeric(fit$bayes.R2)))
+  }) %>%
+    list_rbind() %>%
+    mutate(across(c(Median, Lower, Upper, P_positive, Bayes_R2), \(x) round(x, 3)))
+  write_csv(Trait_summary, "Derived/Excels/Scale_of_effect_canopy_by_habitat_density.csv")
+
+  ## One panel per radius: each species' canopy coefficient (posterior median, grey) by habitat density, the group means with 95% CrI (black) and the community-mean coefficient from the occupancy model (dashed line), so opposite group responses behind a near-zero community mean are visible
+  density_labels <- c(Dense = "Dense", Semi_open = "Semi-open", Open = "Open")
+  radius_label <- \(x) ifelse(x >= 1000, paste0(x / 1000, " km"), paste0(x, " m"))
+  species_medians <- map(set_names(Trait_radii_m), \(radius) {
+    draws <- readRDS(file.path(Primary_fit_settings$out_dir, paste0("Species_canopy_draws_r", radius, ".rds")))
+    tibble(Species_ayerbe = str_replace(colnames(draws), "_", " "), Median = apply(draws, 2, median))
+  }) %>%
+    list_rbind(names_to = "Radius_m") %>%
+    mutate(Radius_m = as.numeric(Radius_m)) %>%
+    left_join(Traits, by = "Species_ayerbe", relationship = "many-to-one")
+  group_n <- count(distinct(species_medians, Species_ayerbe, Habitat.Density), Habitat.Density)
+  x_labels <- set_names(paste0(density_labels[as.character(group_n$Habitat.Density)], "\n(n = ", group_n$n, ")"), group_n$Habitat.Density)
+  radius_facets <- \(d) mutate(d, Radius = factor(radius_label(Radius_m), levels = radius_label(Trait_radii_m)))
+  community_means <- Radius_comparison %>%
+    filter(Radius_m %in% Trait_radii_m) %>%
+    select(Radius_m, Canopy_median) %>%
+    radius_facets()
+  group_means <- Trait_summary %>%
+    filter(Term %in% names(density_labels)) %>%
+    mutate(Habitat.Density = factor(Term, levels = levels(Traits$Habitat.Density))) %>%
+    radius_facets()
+
+  trait_plot <- ggplot(radius_facets(species_medians), aes(Habitat.Density, Median)) +
+    geom_hline(yintercept = 0, colour = "grey80") +
+    geom_hline(data = community_means, aes(yintercept = Canopy_median), linetype = "dashed") +
+    geom_point(position = position_jitter(width = 0.15, height = 0, seed = 20261110), colour = "grey60", alpha = 0.7, size = 1.5) +
+    geom_pointrange(data = group_means, aes(ymin = Lower, ymax = Upper), size = 0.5, linewidth = 0.8) +
+    facet_wrap(~Radius, nrow = 1) +
+    scale_x_discrete(labels = x_labels) +
+    labs(x = "Habitat density (AVONET)", y = "Canopy coefficient\n(logit, per SD of ring cover)", caption = paste0("Grey: species posterior medians. Black: group mean, 95% CrI. Dashed: community mean. Rings exclude the inner ", Ring_inner_m, " m.")) +
+    theme(strip.background = element_blank(), strip.text = element_text(face = "bold"), plot.caption = element_text(hjust = 0, size = 9, colour = "grey30"))
+  ggsave(file.path(Fig_dir, "Scale_of_effect_canopy_by_habitat_density.png"), trait_plot, width = 9, height = 4.5, bg = "white")
+  print(trait_plot)
+
+  print(Trait_summary, n = Inf)
 }
