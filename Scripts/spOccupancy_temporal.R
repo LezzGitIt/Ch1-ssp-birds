@@ -28,6 +28,8 @@ Event_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Event_covs.csv"
 Fit_covs_path <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
 Ring_radius_m <- 1500
 Ssp_canopy_path <- "Derived/Excels/Ssp_canopy_by_survey.csv"
+## Canopy cover counted for intensive silvopasture in the 50 m dispersed-tree share of the continuous-land-cover model, as in the grid classifier (user, 2026-11-26)
+Iss_canopy_weight <- 0.85
 
 ## Site = physical location; time = year-group x season in chronological order (replicates stay the within-season visits, so closure is the same as in the stacked model)
 Site_col <- "Id_survey_no_dc"
@@ -44,6 +46,8 @@ run_sections <- if (interactive()) Rstudio_sections else commandArgs(trailingOnl
 
 ## Time covariate: Year1 (first year of the year-group) reproduces the fitted model set (Multi_spp_100 rows 107-109, 111, 126); Survey_date (mean survey date of the location-period; user, 2026-11-09) for refits, whose names gain _date
 Time_cov <- "Year1"
+## Silvopasture cover term: Ssp_cw (canopy-weighted silvopasture in the whole 300 m disc; the fits to 2026-11-27) or Ssp_cw_ring (the same in the ring from 50 to 300 m, without the point's own disc, so the term describes only the land cover around the point count; user, 2026-11-28: deferred to the next big run of fits, especially the interaction models); ring fits' names gain _ring
+Ssp_cov <- "Ssp_cw"
 ## Formulas, one per model; the habitat contrasts and their interactions are the inferential targets, time is a control
 occ_formulas <- list(
   # Primary model: habitat-specific response to annual precipitation
@@ -84,8 +88,12 @@ occ_formulas$add_split <- ~ Habitat_split + Tot_prec + Dist_open + Dist_inside +
 occ_formulas$add_split_year <- ~ Habitat_split * Year_cont + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
 ## Habitat-conversion model with silvopasture split by type (user, 2026-11-27): every habitat interaction of 'full1500_f300_cw' except time, with live fence and dispersed trees each given their own slopes; fitted first, with the unsplit 'full1500_f300_cw' as the fallback if it proves too complex to converge
 occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont
+## Continuous-land-cover version of the split habitat-conversion model (user, 2026-11-27, on the corrected digitization; a first version on 2026-11-25 ran before the corrections): the habitat labels replaced by the 50 m disc shares of forest, live fence and dispersed-tree canopy (plus intensive silvopasture), each with the interactions the labels have, other land cover as a main effect, pasture the reference, and the distance hinge split at the forest edge by geometry
+occ_formulas$full1500_f300_cw_lc50 <- ~ (Forest_50 + Lf_50 + Dtiss_50) * (Cover_h1500 + Ssp_cw + Tot_prec) + Other_50 + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open_geom + Dist_inside_geom + Year_cont
+## Swap in the chosen silvopasture cover term (the formulas are written with Ssp_cw)
+occ_formulas <- map(occ_formulas, \(f) as.formula(str_replace_all(deparse1(f), "\\bSsp_cw\\b", Ssp_cov)))
 ## Fit name: model, then _date for the hinge models refitted with the mean survey date, the factor count, _inits when the loadings start from the earlier fit and _short for the shorter chains (so the existing 98-species fits keep their names, e.g. prec_hinge_f2_inits)
-fit_tag <- \(model) paste0(model, if (Time_cov == "Survey_date" && model %in% Hinge_models) "_date", "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if (Chain_length == "short") "_short")
+fit_tag <- \(model) paste0(model, if (Time_cov == "Survey_date" && model %in% Hinge_models) "_date", "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (Chain_length == "short") "_short")
 det.formula <- ~ Forest_bin + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
 
 ## MCMC settings: 60,000 iterations, 30,000 burn-in, thinned by 75 (400 kept per chain); the species x site x period posterior arrays (z, psi, likelihood) are 3.6x the stacked size, and at 3,000 kept samples assembling them exceeded R's 18 GB memory limit (2026-10-30)
@@ -227,10 +235,19 @@ oc$Riparian <- to_site_period(riparian_forest(Stacked_oc$Habitat, Stacked_oc$Id_
 
 ## Canopy-weighted silvopasture cover within 300 m, scaled over the surveyed location-periods
 Ssp_cw_raw <- Row_keys %>%
-  left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Ssp_cw), by = c("Id_survey", "Year_grp"), relationship = "many-to-one") %>%
-  pull(Ssp_cw)
+  left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Ssp_cw, Ssp_cw_ring), by = c("Id_survey", "Year_grp"), relationship = "many-to-one")
 stopifnot(!anyNA(Ssp_cw_raw))
-oc$Ssp_cw <- to_site_period(scale_rows(Ssp_cw_raw))
+oc$Ssp_cw <- to_site_period(scale_rows(Ssp_cw_raw$Ssp_cw))
+## The same in the ring from 50 to 300 m (the point's own disc left out)
+oc$Ssp_cw_ring <- to_site_period(scale_rows(Ssp_cw_raw$Ssp_cw_ring))
+## 50 m disc shares for the continuous-land-cover model, per 10 percentage points and unscaled, so a disc of pure pasture (the reference) is 0 on every share: forest; live fence (area, fences buffered by type); dispersed-tree canopy plus intensive silvopasture at Iss_canopy_weight; other land cover with forage banks
+Lc50_raw <- Row_keys %>%
+  left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Forest_50, Lf_50, Dt_cw_50, Iss_50, Other_50, Forbank_50), by = c("Id_survey", "Year_grp"), relationship = "many-to-one") %>%
+  mutate(Dtiss_50 = Dt_cw_50 + Iss_canopy_weight * Iss_50, Other_50 = Other_50 + Forbank_50)
+stopifnot(!anyNA(Lc50_raw))
+for (v in c("Forest_50", "Lf_50", "Dtiss_50", "Other_50")) oc[[v]] <- to_site_period(Lc50_raw[[v]] / 10)
+## Hinge terms with forest defined by geometry (point inside a forest polygon, negative distance to the edge) rather than by the habitat label, for models without habitat
+oc[c("Dist_open_geom", "Dist_inside_geom")] <- hinge_distance(Dist_m, Dist_m < 0, Dist_scaling$SD)
 tmsOcc_l$occ.covs <- oc
 
 ## Anchor species first, in the order given (y and range clipping are species-first)
@@ -300,3 +317,4 @@ walk(intersect(str_subset(names(occ_formulas), "^full1500"), run_sections), \(mo
 
 # Additive model with silvopasture split by type ----
 if ("add_split" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split, fit_tag("add_split"), settings = fit_settings, inits = lambda_inits))
+if ("add_split_year" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year, fit_tag("add_split_year"), settings = fit_settings, inits = lambda_inits))
