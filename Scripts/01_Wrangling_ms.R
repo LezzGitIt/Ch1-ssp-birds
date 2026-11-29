@@ -72,6 +72,8 @@ Spp_order_i <- Subset_cfg %>% pull(Spp_order)
 Subset_cfg
 
 ## Coordinate jitter for the spatial model: rows at the same physical location (stacked seasons / year-groups, and the same point under several collector IDs) need distinct coordinates. Use ±1 mm with a fixed seed (2026-10-30 backtrack fits): ±1 cm and ±2 m mixed badly (loadings ESS ~37-71 vs ~230-330, intercept / Tot_prec Rhats up to > 2), while ±1 mm gave good Rhats; but in the ±1 mm fits the spatial effects at locations with stacked rows barely move (posterior SD ~0.03-0.05 vs ~0.36 in the grid.index fit, ESS ~3), so their apparent convergence may be an artefact (to check with Doser). The multi-season and grid.index models avoid jitter altogether. Most ±1 mm draws put some pair of rows < 0.1 mm apart, which crashes the fit with "dpotrf var failed" (near-singular nearest-neighbour correlation matrices), so the seed is one whose draw keeps the closest pair at 0.123 mm (the only one of seeds 20261029-48 at >= 0.1 mm). Covariates are extracted at the true coordinates; only msOcc_l$coords is jittered
+## Jitter only when the list feeds the stacked spatial model (TRUE); the multi-season model averages each location's coordinates over its rows, so it needs none (FALSE: true coordinates, no separation check)
+Coords_jitter <- FALSE
 Coords_jitter_m <- 0.001
 # Minimum distance allowed between any two jittered rows; the jittering step stops if the draw puts a pair closer than this (closest pair 0.1 mm ran fine, 0.02-0.03 mm crashed)
 Coords_min_sep_m <- 1e-4
@@ -620,14 +622,16 @@ Coords_arr <- Pc_locs_dc_sf %>%
   left_join(add_year_join) %>%
   #anti_join(Rm_tbl) %>%
   arrange(across(all_of(Row_identifier)))
-# Project coordinates for Colombia (metres), then jitter by up to Coords_jitter_m (see the configuration at the top) with a fixed seed so the list rebuilds identically
+# Project coordinates for Colombia (metres), then, if Coords_jitter, jitter by up to Coords_jitter_m (see the configuration at the top) with a fixed seed so the list rebuilds identically
 set.seed(Coords_seed)
 Coords <- Coords_arr %>%
   st_transform(crs = st_crs("EPSG:32618")) %>%
-  st_jitter(amount = Coords_jitter_m) %>%
+  { if (Coords_jitter) st_jitter(., amount = Coords_jitter_m) else . } %>%
   st_coordinates()
-Coords_closest_m <- min(dist(Coords))
-if (Coords_closest_m < Coords_min_sep_m) stop("Closest pair of jittered rows is ", signif(Coords_closest_m * 1000, 2), " mm apart (< Coords_min_sep_m); change Coords_seed or Coords_jitter_m")
+if (Coords_jitter) {
+  Coords_closest_m <- min(dist(Coords))
+  if (Coords_closest_m < Coords_min_sep_m) stop("Closest pair of jittered rows is ", signif(Coords_closest_m * 1000, 2), " mm apart (< Coords_min_sep_m); change Coords_seed or Coords_jitter_m")
+}
 
 # Biogeographic clipping --------------------------------------------------
 ## Idea from Socolar's (2022) paper: Biogeographic multi-species occupancy models for large-scale survey data. We only want to include point count locations that are within the species range (+ some buffer), differentiating a true zero (possible but not observed) vs points that are simply out of range (more like an NA).
