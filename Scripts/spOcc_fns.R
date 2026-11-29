@@ -464,3 +464,12 @@ read_lsm <- function(lsm_path = "../Farm_diversity/Derived/Excels/Event_covs_lsm
   readr::read_csv(lsm_path, show_col_types = FALSE) %>%
     dplyr::distinct(Id_survey, Year, Dist_forest, ssp, te)
 }
+
+# Inputs of the grid's land-cover classifier on a common 0-1 scale, from a table of 50 m disc or grid-cell shares (percent, columns ending in _50) and centre distances (m): intensive silvopasture (Iss_50) folded into the dispersed-tree stand shares at iss_canopy_weight canopy, shares as proportions, distances to the nearest live fence, dispersed-tree stand and forest edge as proximities exp(-distance / prox_scale_m) (forest proximity 1 inside forest), depth inside forest per 100 m; returns the matrix of the requested features
+classifier_inputs <- function(data, features, iss_canopy_weight, prox_scale_m) {
+  data |>
+    dplyr::mutate(Dt_area_50 = Dt_area_50 + Iss_50, Dt_cw_50 = Dt_cw_50 + iss_canopy_weight * Iss_50, dplyr::across(dplyr::ends_with("_50"), \(x) x / 100),
+                  Prox_lf = exp(-Dist_lf / prox_scale_m), Prox_dt = exp(-Dist_dt / prox_scale_m), Prox_forest = exp(-pmax(Dist_forest, 0) / prox_scale_m), Forest_depth = pmax(-Dist_forest, 0) / 100) |>
+    dplyr::select(dplyr::all_of(features)) |>
+    as.matrix()
+}
