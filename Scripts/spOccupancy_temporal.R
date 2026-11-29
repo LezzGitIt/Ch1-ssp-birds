@@ -3,7 +3,7 @@
 # Model family: Bernoulli occupancy and Bernoulli detection with logit links (Polya-Gamma sampler); spatial NNGP exponential process with 2 latent factors, their loadings started at an earlier fit's posterior means; no AR(1) temporal effect (periods are unequally spaced 2013-2026), time enters as a fixed effect
 # Distance to the forest edge is hinge-coded: Dist_open (distance outside forest, 0 in forest) and Dist_inside (depth inside forest, 0 outside), so each side of the edge has its own slope and the habitat contrasts sit at the edge
 # svcTMsPGOcc with svc.cols = 1 is the same model as stMsPGOcc (seeded runs give bit-identical draws, 2026-11-02) but, unlike stMsPGOcc, accepts range.ind (species x location, so clipping is spatial, not seasonal)
-# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: prec_hinge, dist_hinge, year_hinge, hab_ssp, split_hinge, and the habitat-context and habitat-conversion models ctx1500, ctx1500_noht, full1500 and its variants; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
+# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add_split, add_split_year, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
 
 # Load libraries ----
 library(tidyverse)
@@ -44,44 +44,18 @@ Rstudio_sections <- "add_split"
 Start_delay_min <- 0
 run_sections <- if (interactive()) Rstudio_sections else commandArgs(trailingOnly = TRUE)
 
-## Time covariate: Year1 (first year of the year-group) reproduces the fitted model set (Multi_spp_100 rows 107-109, 111, 126); Survey_date (mean survey date of the location-period; user, 2026-11-09) for refits, whose names gain _date
-Time_cov <- "Year1"
 ## Silvopasture cover term: Ssp_cw (canopy-weighted silvopasture in the whole 300 m disc; the fits to 2026-11-27) or Ssp_cw_ring (the same in the ring from 50 to 300 m, without the point's own disc, so the term describes only the land cover around the point count; user, 2026-11-28: deferred to the next big run of fits, especially the interaction models); ring fits' names gain _ring
 Ssp_cov <- "Ssp_cw"
 ## Formulas, one per model; the habitat contrasts and their interactions are the inferential targets, time is a control
-occ_formulas <- list(
-  # Primary model: habitat-specific response to annual precipitation
-  prec_hinge = ~ Habitat * Tot_prec + Dist_open + Dist_inside + ssp + Year1,
-  # Habitat-specific slope of distance outside forest: Ssp_Dist_open is silvopasture's difference from the pasture slope, built by hand because Habitat * Dist_open would add an all-zero forest column sampled from its prior alone
-  dist_hinge = ~ Habitat + Dist_open + Ssp_Dist_open + Dist_inside + Tot_prec + ssp + Year1,
-  # Habitat-specific trend over time
-  year_hinge = ~ Habitat * Year1 + Tot_prec + Dist_open + Dist_inside + ssp,
-  # Habitat-specific slopes of silvopasture cover within 300 m (spillover into pasture, buffering of forest), at fixed forest cover within 300 m, so more silvopasture means less pasture rather than less forest; in silvopasture the cover includes the point's own patch
-  hab_ssp = ~ Habitat * ssp + Forest_300 + Tot_prec + Dist_open + Dist_inside + Year1,
-  # Primary model with silvopasture split into live fence and dispersed trees (pasture reference)
-  split_hinge = ~ Habitat_split * Tot_prec + Dist_open + Dist_inside + ssp + Year1
-) %>%
-  map(\(f) as.formula(str_replace_all(deparse1(f), "Year1", Time_cov)))
-Hinge_models <- names(occ_formulas)
-
-## Habitat-context and habitat-conversion models (moved from the scale-of-effect script, 2026-11-24; their 98-species fits are in Model_output/Temporal/Scale_of_effect/, named soe_<model>): time enters as Year_cont, the mean survey date read as a long-term trend, and landscape canopy cover and woody canopy height as the 1.5 km ring terms
-## Context dependence of habitat on landscape forest (user, 2026-11-21): habitat by ring cover at the chosen 1.5 km radius, with the cover-by-height landscape forest adjustment as primary ('ctx1500') and without height as the sensitivity check ('ctx1500_noht'); habitat and rainfall additive. Data check (2026-11-21): 1.5 km cover overlaps across habitats (10th-90th percentile: silvopasture 12-44%, forest 21-44%, pasture 22-51%), but pasture spans only 17-56% on 6 farms, so silvopasture-vs-pasture contrasts below ~17% cover are extrapolated; no point count has low cover with tall canopy (r 0.68 overall, 0.82 within silvopasture)
+## Habitat-conversion models (moved from the scale-of-effect script, 2026-11-24; their 98-species fits are in Model_output/Temporal/Scale_of_effect/, named soe_<model>): time enters as Year_cont, the mean survey date read as a long-term trend, and landscape canopy cover and woody canopy height as the 1.5 km ring terms
 ## Model for the habitat-conversion predictions ('full1500', user 2026-11-21): every habitat interaction whose community-level CrI excluded 0 when fitted alone, together in one model: habitat by 1.5 km ring cover (ctx1500), habitat by silvopasture cover within 300 m (Multi_spp_100 row 111) and habitat by rainfall (row 107: silvopasture 0.29 (-0.01, 0.58), P(>0) 0.96; kept although its CrI touches 0, user 2026-11-21). Dropped as unsupported: silvopasture's distance-to-edge slope (row 108: 0.08 (-0.19, 0.36))
-## Forest cover within 300 m added to the habitat-conversion model (user, 2026-11-22), so the habitat-specific ssp slopes are estimated holding forest within 300 m fixed: at forest points, at fixed pasture, each extra percentage point of ssp comes with 0.42 fewer points of forest, so without it the forest-point ssp slope can absorb forest loss, which the conversion scenarios (silvopasture replacing pasture only) would inherit. 'full1500_f300' adds one forest slope for all habitats; 'full1500_hf300' lets it differ by habitat, which adjusts the forest-point ssp slope even if forest matters more at forest points, at the risk of slow convergence (at pasture points forest within 300 m correlates -0.90 with distance to the forest edge)
+## Forest cover within 300 m added to the habitat-conversion model (user, 2026-11-22), so the habitat-specific ssp slopes are estimated holding forest within 300 m fixed: at forest points, at fixed pasture, each extra percentage point of ssp comes with 0.42 fewer points of forest, so without it the forest-point ssp slope can absorb forest loss, which the conversion scenarios (silvopasture replacing pasture only) would inherit. 'full1500_f300' adds one forest slope for all habitats
 ## Riparian forest indicator added to 'full1500_f300' (user, 2026-11-22): riparian forest points carry most of the high ssp at forest points (mean 14% vs 7.5% at secondary forest points), so the forest-point ssp slope may be picking up forest type; 'full1500_f300_rip' tests whether it shrinks once riparian forest has its own intercept
-## Quadratic landscape cover added to 'full1500_f300' (user, 2026-11-23): one squared term of the standardised 1.5 km ring cover, with a community mean and species-level slopes like every occupancy covariate, so each species' response to landscape cover can peak at a different cover; not interacted with habitat or height, since only ~9-13 independent 1.5 km landscapes inform the landscape terms. A community-level squared coefficient below 0 means occupancy peaks at intermediate landscape cover
 ## Canopy-weighted silvopasture cover within 300 m in place of the area-based ssp (user, 2026-11-23): area-based ssp counts a sparse dispersed-tree stand like a dense one and overstates dispersed-tree canopy about threefold; 'full1500_f300_cw' is 'full1500_f300' with ssp replaced by Ssp_cw (dispersed-tree stands weighted by their imagery tree cover, live fences, intensive silvopasture and isolated-tree crowns at 100%, forage banks excluded), the model the landscape-silvopasture scenario would simulate from. The isolated-tree count is left out until its consistency across farms is judged (user, 2026-11-23)
-Context_base_formula <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + ssp + Year_cont
-occ_formulas <- c(occ_formulas, list(
-  ctx1500 = update(Context_base_formula, ~ . + Habitat * Cover_h1500 + Cover_h1500 * Height_h1500),
-  ctx1500_noht = update(Context_base_formula, ~ . + Habitat * Cover_h1500),
-  full1500 = ~ Habitat * (Cover_h1500 + ssp + Tot_prec) + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont,
-  full1500_f300 = ~ Habitat * (Cover_h1500 + ssp + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont,
-  full1500_hf300 = ~ Habitat * (Cover_h1500 + ssp + Tot_prec + Forest_300) + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont,
+occ_formulas <- list(
   full1500_f300_rip = ~ Habitat * (Cover_h1500 + ssp + Tot_prec) + Forest_300 + Riparian + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont,
-  full1500_f300_q = ~ Habitat * (Cover_h1500 + ssp + Tot_prec) + Forest_300 + I(Cover_h1500^2) + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont,
   full1500_f300_cw = ~ Habitat * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont
-))
+)
 ## Additive model with silvopasture split by type, the 278-species base model and the one the number of spatial factors is chosen on (user, 2026-11-24): every term additive, and every covariate the causal diagram requires for the direct effect of local habitat and the effect of silvopasture within 300 m (climate, forest within 300 m, landscape forest, time, the distance to the forest edge, and the spatial factors for unmeasured spatial causes); forest cover within 300 m is held so the silvopasture slope compares silvopasture with pasture rather than with forest, and landscape forest enters as 1.5 km canopy cover by woody canopy height, as in the habitat-conversion models
 occ_formulas$add_split <- ~ Habitat_split + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 ## Habitat-specific trend over time on the DAG base (user, 2026-11-27): kept out of the habitat-conversion models because the time interaction does not change their predictions, but a target in its own right
@@ -92,8 +66,8 @@ occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw +
 occ_formulas$full1500_f300_cw_lc50 <- ~ (Forest_50 + Lf_50 + Dtiss_50) * (Cover_h1500 + Ssp_cw + Tot_prec) + Other_50 + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open_geom + Dist_inside_geom + Year_cont
 ## Swap in the chosen silvopasture cover term (the formulas are written with Ssp_cw)
 occ_formulas <- map(occ_formulas, \(f) as.formula(str_replace_all(deparse1(f), "\\bSsp_cw\\b", Ssp_cov)))
-## Fit name: model, then _date for the hinge models refitted with the mean survey date, the factor count, _inits when the loadings start from the earlier fit and _short for the shorter chains (so the existing 98-species fits keep their names, e.g. prec_hinge_f2_inits)
-fit_tag <- \(model) paste0(model, if (Time_cov == "Survey_date" && model %in% Hinge_models) "_date", "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (Chain_length == "short") "_short")
+## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover and _short for the shorter chains
+fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (Chain_length == "short") "_short")
 det.formula <- ~ Forest_bin + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
 
 ## MCMC settings: 60,000 iterations, 30,000 burn-in, thinned by 75 (400 kept per chain); the species x site x period posterior arrays (z, psi, likelihood) are 3.6x the stacked size, and at 3,000 kept samples assembling them exceeded R's 18 GB memory limit (2026-10-30)
@@ -194,7 +168,6 @@ Dist_scaling <- filter(read_csv(Scaling_path, show_col_types = FALSE), Process =
 Dist_m <- oc$Dist_forest * Dist_scaling$SD + Dist_scaling$Mean
 Is_forest <- matrix(oc$Habitat == "Bosque", nrow(Dist_m), ncol(Dist_m))
 oc[c("Dist_open", "Dist_inside")] <- hinge_distance(Dist_m, Is_forest, Dist_scaling$SD)
-oc$Ssp_Dist_open <- ifelse(matrix(oc$Habitat == "Ssp", nrow(Dist_m), ncol(Dist_m)), oc$Dist_open, 0)
 stopifnot(all(oc$Dist_open[Is_forest] == 0), all(oc$Dist_inside[!Is_forest] == 0))
 
 ## Forest cover within 300 m, scaled over the surveyed location-periods like the other covariates
@@ -294,27 +267,9 @@ if (Start_delay_min > 0 && length(setdiff(run_sections, c("smoke", str_subset(ru
   Sys.sleep(Start_delay_min * 60)
 }
 
-# Primary model: habitat x precipitation ----
-if ("prec_hinge" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$prec_hinge, fit_tag("prec_hinge"), settings = fit_settings, inits = lambda_inits))
-
-# Habitat x distance outside forest ----
-if ("dist_hinge" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$dist_hinge, fit_tag("dist_hinge"), settings = fit_settings, inits = lambda_inits))
-
-# Habitat x time ----
-if ("year_hinge" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$year_hinge, fit_tag("year_hinge"), settings = fit_settings, inits = lambda_inits))
-
-# Habitat x silvopasture cover within 300 m ----
-if ("hab_ssp" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$hab_ssp, fit_tag("hab_ssp"), settings = fit_settings, inits = lambda_inits))
-
-# Silvopasture split by type ----
-if ("split_hinge" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$split_hinge, fit_tag("split_hinge"), settings = fit_settings, inits = lambda_inits))
-
-# Habitat by landscape canopy cover ----
-walk(intersect(c("ctx1500", "ctx1500_noht"), run_sections), \(model) fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = lambda_inits))
-
 # Habitat-conversion models ----
 walk(intersect(str_subset(names(occ_formulas), "^full1500"), run_sections), \(model) fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = lambda_inits))
 
-# Additive model with silvopasture split by type ----
+# Additive models with silvopasture split by type ----
 if ("add_split" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split, fit_tag("add_split"), settings = fit_settings, inits = lambda_inits))
 if ("add_split_year" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year, fit_tag("add_split_year"), settings = fit_settings, inits = lambda_inits))
