@@ -330,16 +330,14 @@ Landscape <- map(Scenario_results, "landscape") %>%
 write_csv(Landscape, Out_landscape_csv)
 dir.create(Fig_dir, showWarnings = FALSE, recursive = TRUE)
 
-## Change in expected richness by scenario and original habitat: posterior median and CrI of the mean over changed location-periods, with each changed location's posterior median behind it; two panels, one per conversion extent (a: point count circle, b: within 300 m), on a shared y-axis with each habitat's median change written in one row above the data
-## A second version gives, in panel b, the overall change in landscape richness ignoring the sampling design (union of the four habitats' mean communities) in a row below the data
+## Change in expected richness by scenario and original habitat: posterior median and CrI of the mean over changed location-periods, with each changed location's posterior median behind it; two panels, one per conversion extent (a: point count circle, b: within 300 m), on a shared y-axis with each habitat's median change written in one row above the data, and in panel b the overall change in landscape richness ignoring the sampling design (union of the four habitats' mean communities) in a row below the data
 Disc_scenarios <- filter(Scenarios, Extent == "disc")$Scenario
 Buffer_scenarios <- filter(Scenarios, Extent == "buffer")$Scenario
 Plot_df <- filter(Summary, Habitat_from != "All") %>% mutate(Scenario_key = Scenario, Scenario = factor(Scenario_labels[Scenario], levels = Scenario_labels), Habitat_from = factor(Habitat_from, levels = names(level_colors)))
 Loc_df <- mutate(Locations, Scenario_key = Scenario, Scenario = factor(Scenario_labels[Scenario], levels = Scenario_labels), Habitat_from = factor(Habitat_from, levels = names(level_colors)))
 Rich_label_y <- max(Loc_df$dRich_median, Plot_df$dRich_high) + 2
 Overall_label_y <- min(Loc_df$dRich_median, Plot_df$dRich_low) - 2.5
-Rich_limits <- range(Loc_df$dRich_median, Plot_df$dRich_low, Rich_label_y)
-Rich_limits_overall <- range(Rich_limits, Overall_label_y - 1)
+Rich_limits <- range(Loc_df$dRich_median, Plot_df$dRich_low, Rich_label_y, Overall_label_y - 1)
 signed <- \(x) str_replace(sprintf("%+.1f", x), "-", "−")
 conversion_panel <- function(scenarios, title, y_title = "Change in expected species richness", overall = FALSE, y_limits = Rich_limits, label_size = 3.6) {
   ggplot(filter(Plot_df, Scenario_key %in% scenarios), aes(x = Scenario, y = dRich_median, color = Habitat_from)) +
@@ -355,17 +353,12 @@ conversion_panel <- function(scenarios, title, y_title = "Change in expected spe
     theme_bw(base_size = 13) +
     theme(plot.title = element_text(size = 13, face = "bold"))
 }
-Conversion_plots <- map(c(plain = FALSE, overall = TRUE), \(overall) {
-  y_limits <- if (overall) Rich_limits_overall else Rich_limits
-  # Tag style set on each panel rather than with patchwork's `&`, which fails with ggplot2 4.0 under patchwork 1.3.0
-  tag_theme <- theme(plot.tag = element_text(size = 16, face = "bold"))
-  patchwork::wrap_plots(conversion_panel(Disc_scenarios, "Point count circle (50 m)", y_limits = y_limits) + theme(legend.position = "none") + tag_theme, conversion_panel(Buffer_scenarios, "Within 300 m", y_title = NULL, overall = overall, y_limits = y_limits, label_size = 2.7) + tag_theme, widths = c(1, 1)) +
-    patchwork::plot_annotation(tag_levels = "a")
-})
-ggsave(file.path(Fig_dir, "Habitat_conversion_richness.png"), Conversion_plots$plain, width = 14, height = 5.5, bg = "white")
-print(Conversion_plots$plain)
-ggsave(file.path(Fig_dir, "Habitat_conversion_richness_overall.png"), Conversion_plots$overall, width = 14, height = 6, bg = "white")
-print(Conversion_plots$overall)
+# Tag style set on each panel rather than with patchwork's `&`, which fails with ggplot2 4.0 under patchwork 1.3.0
+tag_theme <- theme(plot.tag = element_text(size = 16, face = "bold"))
+Conversion_plot <- patchwork::wrap_plots(conversion_panel(Disc_scenarios, "Point count circle (50 m)") + theme(legend.position = "none") + tag_theme, conversion_panel(Buffer_scenarios, "Within 300 m", y_title = NULL, overall = TRUE, label_size = 2.7) + tag_theme, widths = c(1, 1)) +
+  patchwork::plot_annotation(tag_levels = "a")
+ggsave(file.path(Fig_dir, "Habitat_conversion_richness_overall.png"), Conversion_plot, width = 14, height = 6, bg = "white")
+print(Conversion_plot)
 
 ## Expected richness before (open) and after (filled, CrI) conversion by scenario and original habitat, against the mean expected richness of the real locations of each habitat (dashed), labelled with the share of the gap to the new habitat closed for the locations whose habitat switched
 Habitat_rich_df <- tibble(Habitat = names(Rich_by_habitat), Rich = map_dbl(Rich_by_habitat, median))
