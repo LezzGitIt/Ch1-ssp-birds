@@ -45,7 +45,7 @@ plot_specs <- tribble(
   # Habitat contrasts of the same model with area-based silvopasture and the riparian-forest indicator (2026-11-22); forest is non-riparian forest (fixed_vals)
   "soe_full1500_f300_rip",   "Derived/Rdata/Model_output/Temporal/Scale_of_effect/Occ_mod_98spp_soe_full1500_f300_rip_2026-11-22.rds", NA, "Habitat"
 )
-## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts, the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
+## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts and the silvopasture canopy within 300 m (additive: one curve, averaged over habitats), the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
 ## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
 Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits")
 Lc2711_models <- c("base", "conversion")
@@ -55,6 +55,7 @@ Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time
 Lc2711_specs <- tribble(
   ~fit,          ~focal_cont,   ~focal_cat,
   "base",        NA,            "Habitat_split",
+  "base",        "Ssp_cw",      NA,
   "time",        "Year_cont",   "Habitat_split",
   "conversion",  NA,            "Habitat_split",
   "conversion",  "Cover_h1500", "Habitat_split",
@@ -67,9 +68,9 @@ Lc2711_specs <- tribble(
 if (Run_set == "lc2711") plot_specs <- Lc2711_specs
 # Canopy-weighted silvopasture within 300 m per survey (written by the silvopasture-canopy script), for the canopy-weighted fits
 Ssp_canopy_path <- "Derived/Excels/Ssp_canopy_by_survey.csv"
-# Figures go to a subfolder of Fig_root by model family: the habitat-conversion model the scenarios use, the earlier scale-of-effect fits, and (any tag not listed) the hinge-coded model set with its multi-panel figures
+# Figures go to a subfolder of Fig_root by model family (the land-cover-corrected fits one level further down, by species set): the habitat-conversion model the scenarios use, the earlier scale-of-effect fits, and (any tag not listed) the hinge-coded model set with its multi-panel figures
 Fig_root <- "Figures/Marginal_effects"
-Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(c("Habitat_conversion", "Base_model", "Base_model"), Lc2711_tags[c("conversion", "base", "time")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
+Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(file.path(c("Habitat_conversion", "Base_model", "Base_model"), paste0(Species_set, "spp")), Lc2711_tags[c("conversion", "base", "time")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
 Hinge_dir <- file.path(Fig_root, "Hinge_models")
 walk(file.path(Fig_root, unique(c(Fig_subdirs, "Hinge_models"))), \(d) dir.create(d, showWarnings = FALSE, recursive = TRUE))
 # Ring cover, woody canopy height and mean survey date per surveyed row (written by the scale-of-effect script), for the scale-of-effect fits, and the radius their terms use
@@ -86,6 +87,9 @@ facet_by_cat <- FALSE
 show_species <- NULL
 # Predict focal_cont only across the values observed for each plotted level, and for the levels at which non-focal categorical covariates are held (e.g. no pasture points lie inside forest), rather than across the full range
 restrict_to_observed <- TRUE
+# Covariates plotted alone (no focal_cat) as one curve averaged over the habitats (weighted by their shares of location-periods) rather than at the reference habitat: additive terms, which share one logit-scale slope across habitats but whose probability-scale curve depends on the habitat's level
+marginalize_conts <- c("Ssp_cw", "Ssp_cw_ring")
+marginalize_over <- "Habitat_split"
 # In-figure caption giving the model tag and plotting conventions; FALSE for figures captioned elsewhere, e.g. in a report
 show_caption <- FALSE
 
@@ -106,7 +110,7 @@ level_labels <- c(Pastizales = "Pasture", Ssp = "Silvopasture", Live_fence = "Li
 level_colors <- c(Pasture = "#eda100", Silvopasture = "#6250d6", `Live fence` = "#a294f0", `Dispersed trees` = "#3d2a9e", Forest = "#008300")
 axis_labels <- c(
   Dist_forest = "Distance to forest edge (m; negative = inside forest)", Tot_prec = "Annual precipitation (mm)",
-  Year1 = "Year", Survey_date = "Year", Year_cont = "Year", ssp = "Silvopasture within 300 m (%)", Ssp_cw = "Silvopasture canopy within 300 m (%)", Canopy_cover = "Forest cover within 1 km (%)", Cover_h1500 = "Canopy cover within 1.5 km (%)",
+  Year1 = "Year", Survey_date = "Year", Year_cont = "Year", ssp = "Silvopasture within 300 m (%)", Ssp_cw = "Silvopasture canopy within 300 m (%)", Ssp_cw_ring = "Silvopasture canopy 50-300 m from the point (%)", Canopy_cover = "Forest cover within 1 km (%)", Cover_h1500 = "Canopy cover within 1.5 km (%)",
   Habitat = "Habitat", Pc_start = "Start time (hours after midnight)", Prob_breed = "Breeding probability"
 )
 # Applied after back-transforming: offsets are added (Year1, in fits built before 2026-11-09, is stored as the two-digit first year of the year group; Survey_date is already in decimal years), divisors convert units (Pc_start is in seconds)
@@ -114,166 +118,6 @@ axis_offsets <- c(Year1 = 2000)
 axis_divisors <- c(Pc_start = 3600)
 # Axes labelled in whole years every 2 (time would otherwise get ticks such as 2012.5)
 integer_axes <- c("Year1", "Survey_date", "Year_cont")
-
-# Functions ---------------------------------------------------------------
-# Fallback for a missing (NA) lookup value
-`%|%` <- function(a, b) if (is.na(a)) b else unname(a)
-
-# Covariate names in a formula term or design-matrix column name (e.g. "I(Pc_start^2)" gives "Pc_start")
-extract_vars <- function(term) {
-  setdiff(str_extract_all(term, "[A-Za-z][A-Za-z0-9_.]*")[[1]], c("I", "scale", "log", "exp", "sqrt"))
-}
-
-# One figure: predictions from one fitted model along focal_cont (by focal_cat), axes in original units, saved under Figures/Marginal_effects/ and printed; covs and scaling come from the data list, settings from the configuration
-make_marginal_plot <- function(Occ_mod_path, model_tag, focal_cont, focal_cat, covs, scaling, response, settings, out_dir) {
-  Occ_mod <- readRDS(Occ_mod_path)
-  show_species <- settings$show_species %||% (is.null(focal_cat) || is.null(focal_cont) || settings$facet_by_cat)
-
-  ## Model formula, rebuilt from the coefficient names so every fitted interaction is kept whatever the focal variables
-  # Multi-season fits store X as a site x period x coefficient array
-  X <- Occ_mod[[c(occupancy = "X", detection = "X.p")[[response]]]]
-  model_cols <- if (length(dim(X)) == 3) dimnames(X)[[3]] else colnames(X)
-  # Each side of a column name (split at ":") maps to its formula term: covariates and transformed terms stay intact, a dummy (e.g. "HabitatSsp") collapses to its covariate (the longest covariate name that prefixes it)
-  model_terms <- map_chr(setdiff(model_cols, "(Intercept)"), \(col) {
-    sides <- map_chr(strsplit(col, ":", fixed = TRUE)[[1]], \(side) {
-      if (side %in% names(covs) || (str_detect(side, "\\(") && any(extract_vars(side) %in% names(covs)))) return(side)
-      candidates <- names(covs)[startsWith(side, names(covs))]
-      if (length(candidates) == 0) stop("Could not map model column '", side, "' to a covariate.")
-      candidates[which.max(nchar(candidates))]
-    })
-    paste(sides, collapse = ":")
-  }) %>% unique()
-  form <- as.formula(paste("~", paste(model_terms, collapse = " + ")))
-  model_vars <- unique(unlist(map(attr(terms(form), "term.labels"), extract_vars)))
-
-  ## Prediction grid: focal_cont over its observed range (when restrict_to_observed, only among rows at each plotted level of focal_cat and at the held level of every other categorical covariate), crossed with the observed levels of focal_cat
-  # Every other model variable is held at its fixed_vals value, else its mean (numeric), reference level (factor) or most common value
-  held <- map(set_names(setdiff(model_vars, c(focal_cont, focal_cat))), \(v) {
-    x <- covs[[v]]
-    settings$fixed_vals[[v]] %||% if (is.numeric(x)) mean(x, na.rm = TRUE) else if (is.factor(x)) levels(x)[1] else names(which.max(table(x)))
-  })
-  held_cat <- keep(names(held), \(v) !is.numeric(covs[[v]]))
-  # Rows observed at the held level of every non-focal categorical covariate
-  in_held <- reduce(map(held_cat, \(v) as.character(covs[[v]]) == held[[v]]), `&`, .init = rep(TRUE, length(covs[[model_vars[1]]])))
-  # Observed levels of focal_cat, in factor order
-  cat_levels <- if (is.null(focal_cat)) NULL else intersect(levels(factor(covs[[focal_cat]])), unique(as.character(covs[[focal_cat]])))
-  grid_over <- \(x) seq(min(x, na.rm = TRUE), max(x, na.rm = TRUE), length.out = settings$pred_n)
-  pred_df <- if (is.null(focal_cont)) {
-    tibble(!!focal_cat := cat_levels)
-  } else if (is.null(focal_cat)) {
-    tibble(!!focal_cont := grid_over(if (settings$restrict_to_observed) covs[[focal_cont]][in_held] else covs[[focal_cont]]))
-  } else {
-    map(cat_levels, \(k) {
-      x <- if (settings$restrict_to_observed) covs[[focal_cont]][covs[[focal_cat]] == k & in_held] else covs[[focal_cont]]
-      tibble(!!focal_cont := grid_over(x), !!focal_cat := k)
-    }) %>% list_rbind()
-  }
-  # Categorical variables keep all their levels so model.matrix() builds their columns
-  if (!is.null(focal_cat)) pred_df[[focal_cat]] <- factor(pred_df[[focal_cat]], levels = levels(factor(covs[[focal_cat]])))
-  for (v in names(held)) pred_df[[v]] <- if (is.factor(covs[[v]])) factor(held[[v]], levels = levels(covs[[v]])) else held[[v]]
-  # Non-focal hinge distance terms at each habitat's reference (metres, scaled by the distance SD): open habitats at the shared distance outside forest, forest at its reference depth; each term is 0 on the other side of the edge
-  if (!is.null(settings$hinge_ref_m) && all(c("Dist_open", "Dist_inside") %in% names(held))) {
-    hab_var <- intersect(c(focal_cat, "Habitat_split", "Habitat"), names(pred_df))[1]
-    in_forest <- as.character(pred_df[[hab_var]]) == "Bosque"
-    dist_sd <- filter(scaling, Process == "occupancy", Covariate == "Dist_forest")$SD
-    pred_df$Dist_open <- if_else(in_forest, 0, settings$hinge_ref_m[["Dist_open"]] / dist_sd)
-    pred_df$Dist_inside <- if_else(in_forest, settings$hinge_ref_m[["Dist_inside"]] / dist_sd, 0)
-  }
-
-  ## Design matrix with exactly the model's columns
-  # Stops if a level in the data has no column in the model (e.g. a Mosaic level left in a list whose model was fit without it), which would otherwise be predicted silently as the reference level
-  X0 <- model.matrix(form, data = pred_df)
-  missing_cols <- setdiff(model_cols, colnames(X0))
-  extra_cols <- setdiff(colnames(X0), model_cols)
-  if (length(missing_cols) > 0) stop("Prediction matrix lacks model columns: ", paste(missing_cols, collapse = ", "))
-  if (length(extra_cols) > 0) stop("Prediction matrix has columns the model lacks (data and model do not match): ", paste(extra_cols, collapse = ", "))
-  X0 <- X0[, model_cols, drop = FALSE]
-
-  ## Predicted probabilities with random and spatial effects at 0, for every posterior draw and species (draws x species x predictions, the layout predict() returns); species coefficients are named "<coefficient>-<species>"
-  coefs <- Occ_mod[[c(occupancy = "beta.samples", detection = "alpha.samples")[[response]]]]
-  pred_samples <- vapply(Occ_mod$sp.names, \(sp) {
-    plogis(as.matrix(coefs[, paste(colnames(X0), sp, sep = "-"), drop = FALSE]) %*% t(X0))
-  }, matrix(0, nrow(coefs), nrow(X0))) %>%
-    aperm(c(1, 3, 2))
-
-  ## Per-species posterior means, and the community curve (mean across species within each draw, then quantiles)
-  probs <- c((1 - settings$ci_level) / 2, 0.5, 1 - (1 - settings$ci_level) / 2)
-  spp_mean <- t(apply(pred_samples, c(2, 3), mean))
-  colnames(spp_mean) <- Occ_mod$sp.names
-  species_df <- as_tibble(spp_mean) %>%
-    mutate(.pred = row_number()) %>%
-    pivot_longer(-.pred, names_to = "species", values_to = "mean") %>%
-    left_join(mutate(pred_df, .pred = row_number()), by = ".pred")
-  comm_quants <- apply(apply(pred_samples, c(1, 3), mean), 2, quantile, probs = probs)
-  mean_df <- mutate(pred_df, .pred = row_number(), low = comm_quants[1, ], mean = comm_quants[2, ], high = comm_quants[3, ])
-
-  ## Original units and display labels
-  # Back-transform with the scaling saved next to the data list (left as is when focal_cont is not a scaled covariate); display names follow the order of the lookup, and levels without one keep their own
-  focal_scaling <- if (is.null(focal_cont)) NULL else filter(scaling, Process == response, Covariate == focal_cont)
-  to_display <- \(df) {
-    if (!is.null(focal_cont) && nrow(focal_scaling) == 1) {
-      df[[focal_cont]] <- (df[[focal_cont]] * focal_scaling$SD + focal_scaling$Mean) / (settings$axis_divisors[focal_cont] %|% 1) + (settings$axis_offsets[focal_cont] %|% 0)
-    }
-    if (!is.null(focal_cat)) {
-      lab <- coalesce(unname(settings$level_labels[as.character(df[[focal_cat]])]), as.character(df[[focal_cat]]))
-      df[[focal_cat]] <- factor(lab, levels = unique(c(intersect(settings$level_labels, lab), lab)))
-    }
-    df
-  }
-  species_df <- to_display(species_df)
-  mean_df <- to_display(mean_df)
-  # The configured palette when it covers every plotted level, otherwise ggplot's default hues
-  plot_levels <- if (is.null(focal_cat)) NULL else levels(mean_df[[focal_cat]])
-  plot_colors <- if (is.null(focal_cat)) NULL else if (all(plot_levels %in% names(settings$level_colors))) settings$level_colors[plot_levels] else setNames(scales::hue_pal()(length(plot_levels)), plot_levels)
-
-  ## Plot
-  x_var <- focal_cont %||% focal_cat
-  if (is.null(focal_cont)) {
-    # Categorical focal variable alone: species as grey jittered points, community mean + credible interval per level in the level colour
-    marginal_plot <- ggplot(mean_df, aes(x = .data[[x_var]], y = mean, color = .data[[x_var]]))
-    # Seeded jitter, so a rerun redraws the same figure
-    if (show_species) marginal_plot <- marginal_plot + geom_point(data = species_df, color = "grey40", alpha = 0.3, size = 0.8, position = position_jitter(width = 0.15, height = 0, seed = 20261107))
-    marginal_plot <- marginal_plot +
-      geom_pointrange(aes(ymin = low, ymax = high), linewidth = 1, size = 0.8) +
-      scale_color_manual(values = plot_colors, guide = "none") +
-      theme_bw()
-  } else {
-    # Lines along focal_cont: bold community curve + credible ribbon per level, optional faint species curves, optional one panel per level; with no categorical variable, a single black curve
-    cat_var <- focal_cat %||% ".level"
-    if (is.null(focal_cat)) {
-      mean_df[[cat_var]] <- species_df[[cat_var]] <- "All"
-      plot_colors <- c(All = "black")
-    }
-    marginal_plot <- ggplot(mean_df, aes(x = .data[[x_var]]))
-    if (show_species) {
-      marginal_plot <- marginal_plot + geom_line(data = species_df, aes(y = mean, group = interaction(species, .data[[cat_var]]), color = .data[[cat_var]]), alpha = 0.12, linewidth = 0.3)
-    }
-    marginal_plot <- marginal_plot +
-      geom_ribbon(aes(ymin = low, ymax = high, fill = .data[[cat_var]]), alpha = 0.25) +
-      geom_line(aes(y = mean, color = .data[[cat_var]]), linewidth = 1.2) +
-      scale_color_manual(values = plot_colors, aesthetics = c("color", "fill")) +
-      theme_bw()
-    if (settings$facet_by_cat) marginal_plot <- marginal_plot + facet_wrap(vars(.data[[cat_var]])) + theme(legend.position = "none")
-    if (is.null(focal_cat)) marginal_plot <- marginal_plot + guides(color = "none", fill = "none")
-  }
-  if (x_var %in% settings$integer_axes) marginal_plot <- marginal_plot + scale_x_continuous(breaks = \(lims) seq(ceiling(lims[1]), floor(lims[2]), by = 2))
-
-  y_lab <- c(occupancy = "Mean occupancy across species", detection = "Mean detection across species")[[response]]
-  has_re <- isTRUE(Occ_mod[[c(occupancy = "muRE", detection = "pRE")[[response]]]])
-  re_label <- c(occupancy = "with no spatial effect", detection = "")[[response]]
-  if (has_re) re_label <- paste(c(occupancy = "at an average farm unit", detection = "for an average collector team")[[response]], re_label)
-  caption <- sprintf("%s. Bold: mean across %d species, %g%% CrI, %s; other covariates at their mean or reference level.%s", model_tag, length(Occ_mod$sp.names), 100 * settings$ci_level, str_trim(re_label), if (show_species) " Faint: posterior mean of each species." else "")
-  marginal_plot <- marginal_plot +
-    labs(x = if (is.null(focal_cont)) NULL else settings$axis_labels[x_var] %|% x_var, y = y_lab, color = NULL, fill = NULL, caption = if (settings$show_caption) str_wrap(caption, 110) else NULL) +
-    theme(plot.caption = element_text(hjust = 0))
-
-  out_file <- paste0(out_dir, "/marginal_", paste(c(model_tag, tolower(c(focal_cat, focal_cont))), collapse = "_"), if (settings$facet_by_cat) "_facet" else "", ".png")
-  ggsave(out_file, marginal_plot, width = 8, height = 5.5, bg = "white")
-  print(marginal_plot)
-  # The returned plot keeps this function's environment, so drop the fit and prediction array, or every kept plot holds its ~2 GB fit
-  rm(Occ_mod, coefs, pred_samples, X)
-  invisible(marginal_plot)
-}
 
 # Load data ---------------------------------------------------------------
 msOcc_l <- readRDS(msOcc_l_path)
@@ -298,13 +142,13 @@ if (response == "occupancy") {
   covs$Forest_300 <- (Forest_raw - mean(Forest_raw)) / sd(Forest_raw)
   # Riparian forest indicator (1 at riparian forest points, 0 elsewhere), as in the habitat-conversion fits
   covs$Riparian <- riparian_forest(covs$Habitat, covs$Id_survey, Lsm_path, Site_covs_path)
-  # Canopy-weighted silvopasture within 300 m, scaled over the surveyed location-periods as in the fits, with its mean and SD added to the scaling table
+  # Canopy-weighted silvopasture within 300 m (Ssp_cw) and in the ring from 50 to 300 m (Ssp_cw_ring), scaled over the surveyed location-periods as in the fits, with their means and SDs added to the scaling table
   Ssp_cw_raw <- tibble(Id_survey = as.character(covs$Id_survey), Year_grp = as.character(covs$Year_grp)) %>%
-    left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Ssp_cw), by = c("Id_survey", "Year_grp"), relationship = "many-to-one") %>%
-    pull(Ssp_cw)
+    left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Ssp_cw, Ssp_cw_ring), by = c("Id_survey", "Year_grp"), relationship = "many-to-one") %>%
+    select(Ssp_cw, Ssp_cw_ring)
   stopifnot(!anyNA(Ssp_cw_raw))
-  covs$Ssp_cw <- (Ssp_cw_raw - mean(Ssp_cw_raw)) / sd(Ssp_cw_raw)
-  scaling <- bind_rows(scaling, tibble(Process = "occupancy", Covariate = "Ssp_cw", Mean = mean(Ssp_cw_raw), SD = sd(Ssp_cw_raw)))
+  covs[names(Ssp_cw_raw)] <- map(Ssp_cw_raw, \(x) (x - mean(x)) / sd(x))
+  scaling <- bind_rows(scaling, tibble(Process = "occupancy", Covariate = names(Ssp_cw_raw), Mean = map_dbl(Ssp_cw_raw, mean), SD = map_dbl(Ssp_cw_raw, sd)))
   # Scale-of-effect terms (ring cover and woody canopy height at Fit_covs_radius_m, mean survey date), scaled over the surveyed location-periods as in those fits, with their means and SDs added to the scaling table so the axis is back-transformed
   Fit_raw <- tibble(Id_survey = as.character(covs$Id_survey), Year_grp = as.character(covs$Year_grp), Season = as.character(covs$Season)) %>%
     left_join(read_csv(Fit_covs_path, col_types = cols(Id_survey = "c", Year_grp = "c", Season = "c")) %>% filter(Radius_m == Fit_covs_radius_m), by = c("Id_survey", "Year_grp", "Season"), relationship = "one-to-one") %>%
@@ -325,7 +169,7 @@ plot_settings <- list(
 )
 # NA in plot_specs means no focal variable of that kind
 marginal_plots <- pmap(plot_specs, \(model_tag, Occ_mod_path, focal_cont, focal_cat) {
-  make_marginal_plot(Occ_mod_path, model_tag, if (is.na(focal_cont)) NULL else focal_cont, if (is.na(focal_cat)) NULL else focal_cat, covs, scaling, response, plot_settings, file.path(Fig_root, Fig_subdirs[model_tag] %|% "Hinge_models"))
+  make_marginal_plot(Occ_mod_path, model_tag, if (is.na(focal_cont)) NULL else focal_cont, if (is.na(focal_cat)) NULL else focal_cat, covs, scaling, response, if (is.na(focal_cat) && focal_cont %in% marginalize_conts) modifyList(plot_settings, list(marginalize_cat = marginalize_over)) else plot_settings, file.path(Fig_root, Fig_subdirs[model_tag] %|% "Hinge_models"))
 }) |> set_names(plot_specs$model_tag)
 
 # Distance to the forest edge ----
@@ -418,7 +262,7 @@ if (Run_set == "lc2711" && "conversion" %in% Lc2711_models) {
     annotate("text", x = c(-5, 5), y = Inf, label = c("inside forest", "outside forest"), hjust = c(1, 0), vjust = 1.5, size = 3.5, color = "grey40") +
     labs(x = axis_labels["Dist_forest"], y = "Mean occupancy across species", color = NULL, fill = NULL) +
     theme_bw()
-  ggsave(file.path(Fig_root, "Habitat_conversion", paste0("marginal_", Lc2711_tags[["conversion"]], "_habitat_split_dist_forest.png")), marginal_dist_conv, width = 8, height = 5.5, bg = "white")
+  ggsave(file.path(Fig_root, Fig_subdirs[[Lc2711_tags[["conversion"]]]], paste0("marginal_", Lc2711_tags[["conversion"]], "_habitat_split_dist_forest.png")), marginal_dist_conv, width = 8, height = 5.5, bg = "white")
   print(marginal_dist_conv)
 
   ## Context figure: precipitation, landscape canopy cover within 1.5 km and distance to the forest edge, side by side, with the y title on the left panel only and one shared legend above
@@ -431,6 +275,6 @@ if (Run_set == "lc2711" && "conversion" %in% Lc2711_models) {
   context_conv[c("cover", "dist")] <- map(context_conv[c("cover", "dist")], \(p) p + labs(y = NULL))
   context_conv_grid <- patchwork::wrap_plots(map(context_conv, \(p) p + theme(plot.tag.location = "margin")), ncol = 3) + patchwork::plot_annotation(tag_levels = "a")
   context_conv_fig <- cowplot::plot_grid(conv_legend, context_conv_grid, ncol = 1, rel_heights = c(0.08, 1))
-  ggsave(file.path(Fig_root, "Habitat_conversion", paste0("marginal_", Lc2711_tags[["conversion"]], "_context_panel.png")), context_conv_fig, width = 12, height = 4.2, bg = "white")
+  ggsave(file.path(Fig_root, Fig_subdirs[[Lc2711_tags[["conversion"]]]], paste0("marginal_", Lc2711_tags[["conversion"]], "_context_panel.png")), context_conv_fig, width = 12, height = 4.2, bg = "white")
   print(context_conv_fig)
 }

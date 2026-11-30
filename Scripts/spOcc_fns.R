@@ -473,3 +473,186 @@ classifier_inputs <- function(data, features, iss_canopy_weight, prox_scale_m) {
     dplyr::select(dplyr::all_of(features)) |>
     as.matrix()
 }
+
+## Marginal effects
+# Fallback for a missing (NA) lookup value
+`%|%` <- function(a, b) if (is.na(a)) b else unname(a)
+
+# Covariate names in a formula term or design-matrix column name (e.g. "I(Pc_start^2)" gives "Pc_start")
+extract_vars <- function(term) {
+  setdiff(str_extract_all(term, "[A-Za-z][A-Za-z0-9_.]*")[[1]], c("I", "scale", "log", "exp", "sqrt"))
+}
+
+# One figure: predictions from one fitted model along focal_cont (by focal_cat), axes in original units, saved to out_dir and printed; occ_mod is a fit or the path to one (pass the fit to draw several figures from one load), covs and scaling come from the data list it was fitted to, settings from the calling script's configuration; works for multi-species fits and for single-species fits (coefficients without a species suffix)
+make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, scaling, response, settings, out_dir) {
+  Occ_mod <- if (is.character(occ_mod)) readRDS(occ_mod) else occ_mod
+  rm(occ_mod)
+  # A single-species fit has no species names; its one "species" takes the model tag
+  sp_names <- Occ_mod$sp.names %||% model_tag
+  show_species <- settings$show_species %||% (is.null(focal_cat) || is.null(focal_cont) || settings$facet_by_cat)
+
+  ## Model formula, rebuilt from the coefficient names so every fitted interaction is kept whatever the focal variables
+  # Multi-season fits store X as a site x period x coefficient array
+  X <- Occ_mod[[c(occupancy = "X", detection = "X.p")[[response]]]]
+  model_cols <- if (length(dim(X)) == 3) dimnames(X)[[3]] else colnames(X)
+  # Each side of a column name (split at ":") maps to its formula term: covariates and transformed terms stay intact, a dummy (e.g. "HabitatSsp") collapses to its covariate (the longest covariate name that prefixes it)
+  model_terms <- map_chr(setdiff(model_cols, "(Intercept)"), \(col) {
+    sides <- map_chr(strsplit(col, ":", fixed = TRUE)[[1]], \(side) {
+      if (side %in% names(covs) || (str_detect(side, "\\(") && any(extract_vars(side) %in% names(covs)))) return(side)
+      candidates <- names(covs)[startsWith(side, names(covs))]
+      if (length(candidates) == 0) stop("Could not map model column '", side, "' to a covariate.")
+      candidates[which.max(nchar(candidates))]
+    })
+    paste(sides, collapse = ":")
+  }) %>% unique()
+  form <- as.formula(paste("~", paste(model_terms, collapse = " + ")))
+  model_vars <- unique(unlist(map(attr(terms(form), "term.labels"), extract_vars)))
+
+  ## Prediction grid: focal_cont over its observed range (when restrict_to_observed, only among rows at each plotted level of focal_cat and at the held level of every other categorical covariate), crossed with the observed levels of focal_cat
+  # Optionally, one non-focal categorical covariate (settings$marginalize_cat, e.g. Habitat_split) is averaged over instead of held: predictions at each of its observed levels, weighted by the level's share of the data rows (surveyed location-periods), so the curve is the expected value at an average surveyed location; it then does not restrict the range of focal_cont
+  marg <- settings$marginalize_cat
+  if (!is.null(marg) && (marg %in% c(focal_cont, focal_cat) || !marg %in% model_vars)) stop("marginalize_cat '", marg, "' must be a model covariate that is not a focal variable")
+  # Every other model variable is held at its fixed_vals value, else its mean (numeric), reference level (factor) or most common value
+  held <- map(set_names(setdiff(model_vars, c(focal_cont, focal_cat, marg))), \(v) {
+    x <- covs[[v]]
+    settings$fixed_vals[[v]] %||% if (is.numeric(x)) mean(x, na.rm = TRUE) else if (is.factor(x)) levels(x)[1] else names(which.max(table(x)))
+  })
+  held_cat <- keep(names(held), \(v) !is.numeric(covs[[v]]))
+  # Rows observed at the held level of every non-focal categorical covariate
+  in_held <- reduce(map(held_cat, \(v) as.character(covs[[v]]) == held[[v]]), `&`, .init = rep(TRUE, length(covs[[model_vars[1]]])))
+  # Observed levels of focal_cat, in factor order
+  cat_levels <- if (is.null(focal_cat)) NULL else intersect(levels(factor(covs[[focal_cat]])), unique(as.character(covs[[focal_cat]])))
+  grid_over <- \(x) seq(min(x, na.rm = TRUE), max(x, na.rm = TRUE), length.out = settings$pred_n)
+  pred_df <- if (is.null(focal_cont)) {
+    tibble(!!focal_cat := cat_levels)
+  } else if (is.null(focal_cat)) {
+    tibble(!!focal_cont := grid_over(if (settings$restrict_to_observed) covs[[focal_cont]][in_held] else covs[[focal_cont]]))
+  } else {
+    map(cat_levels, \(k) {
+      x <- if (settings$restrict_to_observed) covs[[focal_cont]][covs[[focal_cat]] == k & in_held] else covs[[focal_cont]]
+      tibble(!!focal_cont := grid_over(x), !!focal_cat := k)
+    }) %>% list_rbind()
+  }
+  # Categorical variables keep all their levels so model.matrix() builds their columns
+  if (!is.null(focal_cat)) pred_df[[focal_cat]] <- factor(pred_df[[focal_cat]], levels = levels(factor(covs[[focal_cat]])))
+  for (v in names(held)) pred_df[[v]] <- if (is.factor(covs[[v]])) factor(held[[v]], levels = levels(covs[[v]])) else held[[v]]
+  # Grid repeated at every observed level of the marginalized covariate (level after level), averaged back to the grid after prediction
+  grid_df <- pred_df
+  if (!is.null(marg)) {
+    marg_levels <- intersect(levels(factor(covs[[marg]])), unique(as.character(covs[[marg]])))
+    marg_w <- as.numeric(table(factor(as.character(covs[[marg]]), levels = marg_levels))) / length(covs[[marg]])
+    pred_df <- map(marg_levels, \(k) mutate(grid_df, !!marg := factor(k, levels = levels(factor(covs[[marg]]))))) %>% list_rbind()
+  }
+  # Non-focal hinge distance terms at each habitat's reference (metres, scaled by the distance SD): open habitats at the shared distance outside forest, forest at its reference depth; each term is 0 on the other side of the edge; a model with only one of the two terms (e.g. no depth inside forest) sets just that one
+  if (!is.null(settings$hinge_ref_m) && any(c("Dist_open", "Dist_inside") %in% names(held))) {
+    hab_var <- intersect(c(focal_cat, "Habitat_split", "Habitat"), names(pred_df))[1]
+    in_forest <- as.character(pred_df[[hab_var]]) == "Bosque"
+    dist_sd <- filter(scaling, Process == "occupancy", Covariate == "Dist_forest")$SD
+    if ("Dist_open" %in% names(held)) pred_df$Dist_open <- if_else(in_forest, 0, settings$hinge_ref_m[["Dist_open"]] / dist_sd)
+    if ("Dist_inside" %in% names(held)) pred_df$Dist_inside <- if_else(in_forest, settings$hinge_ref_m[["Dist_inside"]] / dist_sd, 0)
+  }
+
+  ## Design matrix with exactly the model's columns
+  # Stops if a level in the data has no column in the model (e.g. a Mosaic level left in a list whose model was fit without it), which would otherwise be predicted silently as the reference level
+  X0 <- model.matrix(form, data = pred_df)
+  # model.matrix() silently drops rows with a missing value (e.g. a reference value left NA)
+  if (nrow(X0) != nrow(pred_df)) stop(nrow(pred_df) - nrow(X0), " prediction rows have missing covariate values")
+  missing_cols <- setdiff(model_cols, colnames(X0))
+  extra_cols <- setdiff(colnames(X0), model_cols)
+  if (length(missing_cols) > 0) stop("Prediction matrix lacks model columns: ", paste(missing_cols, collapse = ", "))
+  if (length(extra_cols) > 0) stop("Prediction matrix has columns the model lacks (data and model do not match): ", paste(extra_cols, collapse = ", "))
+  X0 <- X0[, model_cols, drop = FALSE]
+
+  ## Predicted probabilities with random and spatial effects at 0, for every posterior draw and species (draws x species x predictions, the layout predict() returns); species coefficients are named "<coefficient>-<species>" in multi-species fits
+  coefs <- Occ_mod[[c(occupancy = "beta.samples", detection = "alpha.samples")[[response]]]]
+  pred_samples <- vapply(sp_names, \(sp) {
+    plogis(as.matrix(coefs[, if (is.null(Occ_mod$sp.names)) colnames(X0) else paste(colnames(X0), sp, sep = "-"), drop = FALSE]) %*% t(X0))
+  }, matrix(0, nrow(coefs), nrow(X0))) %>%
+    aperm(c(1, 3, 2))
+  # Weighted average over the marginalized covariate's levels, within each draw and species
+  if (!is.null(marg)) {
+    pred_samples <- reduce(seq_along(marg_levels), \(acc, l) acc + marg_w[l] * pred_samples[, , (l - 1) * nrow(grid_df) + seq_len(nrow(grid_df)), drop = FALSE], .init = 0)
+    pred_df <- grid_df
+  }
+
+  ## Per-species posterior means, and the community curve (mean across species within each draw, then quantiles)
+  probs <- c((1 - settings$ci_level) / 2, 0.5, 1 - (1 - settings$ci_level) / 2)
+  spp_mean <- t(apply(pred_samples, c(2, 3), mean))
+  colnames(spp_mean) <- sp_names
+  species_df <- as_tibble(spp_mean) %>%
+    mutate(.pred = row_number()) %>%
+    pivot_longer(-.pred, names_to = "species", values_to = "mean") %>%
+    left_join(mutate(pred_df, .pred = row_number()), by = ".pred")
+  comm_draws <- apply(pred_samples, c(1, 3), mean)
+  comm_quants <- apply(comm_draws, 2, quantile, probs = probs)
+  mean_df <- mutate(pred_df, .pred = row_number(), low = comm_quants[1, ], mean = comm_quants[2, ], high = comm_quants[3, ])
+
+  ## Original units and display labels
+  # Back-transform with the scaling saved next to the data list (left as is when focal_cont is not a scaled covariate); display names follow the order of the lookup, and levels without one keep their own
+  focal_scaling <- if (is.null(focal_cont)) NULL else filter(scaling, Process == response, Covariate == focal_cont)
+  to_display <- \(df) {
+    if (!is.null(focal_cont) && nrow(focal_scaling) == 1) {
+      df[[focal_cont]] <- (df[[focal_cont]] * focal_scaling$SD + focal_scaling$Mean) / (settings$axis_divisors[focal_cont] %|% 1) + (settings$axis_offsets[focal_cont] %|% 0)
+    }
+    if (!is.null(focal_cat)) {
+      lab <- coalesce(unname(settings$level_labels[as.character(df[[focal_cat]])]), as.character(df[[focal_cat]]))
+      df[[focal_cat]] <- factor(lab, levels = unique(c(intersect(settings$level_labels, lab), lab)))
+    }
+    df
+  }
+  species_df <- to_display(species_df)
+  mean_df <- to_display(mean_df)
+  # The configured palette when it covers every plotted level, otherwise ggplot's default hues
+  plot_levels <- if (is.null(focal_cat)) NULL else levels(mean_df[[focal_cat]])
+  plot_colors <- if (is.null(focal_cat)) NULL else if (all(plot_levels %in% names(settings$level_colors))) settings$level_colors[plot_levels] else setNames(scales::hue_pal()(length(plot_levels)), plot_levels)
+
+  ## Plot
+  x_var <- focal_cont %||% focal_cat
+  if (is.null(focal_cont)) {
+    # Categorical focal variable alone: species as grey jittered points, community mean + credible interval per level in the level colour
+    marginal_plot <- ggplot(mean_df, aes(x = .data[[x_var]], y = mean, color = .data[[x_var]]))
+    # Seeded jitter, so a rerun redraws the same figure
+    if (show_species) marginal_plot <- marginal_plot + geom_point(data = species_df, color = "grey40", alpha = 0.3, size = 0.8, position = position_jitter(width = 0.15, height = 0, seed = 20261107))
+    marginal_plot <- marginal_plot +
+      geom_pointrange(aes(ymin = low, ymax = high), linewidth = 1, size = 0.8) +
+      scale_color_manual(values = plot_colors, guide = "none") +
+      theme_bw()
+  } else {
+    # Lines along focal_cont: bold community curve + credible ribbon per level, optional faint species curves, optional one panel per level; with no categorical variable, a single black curve
+    cat_var <- focal_cat %||% ".level"
+    if (is.null(focal_cat)) {
+      mean_df[[cat_var]] <- species_df[[cat_var]] <- "All"
+      plot_colors <- c(All = "black")
+    }
+    marginal_plot <- ggplot(mean_df, aes(x = .data[[x_var]]))
+    if (show_species) {
+      marginal_plot <- marginal_plot + geom_line(data = species_df, aes(y = mean, group = interaction(species, .data[[cat_var]]), color = .data[[cat_var]]), alpha = 0.12, linewidth = 0.3)
+    }
+    marginal_plot <- marginal_plot +
+      geom_ribbon(aes(ymin = low, ymax = high, fill = .data[[cat_var]]), alpha = 0.25) +
+      geom_line(aes(y = mean, color = .data[[cat_var]]), linewidth = 1.2) +
+      scale_color_manual(values = plot_colors, aesthetics = c("color", "fill")) +
+      theme_bw()
+    if (settings$facet_by_cat) marginal_plot <- marginal_plot + facet_wrap(vars(.data[[cat_var]])) + theme(legend.position = "none")
+    if (is.null(focal_cat)) marginal_plot <- marginal_plot + guides(color = "none", fill = "none")
+  }
+  if (x_var %in% settings$integer_axes) marginal_plot <- marginal_plot + scale_x_continuous(breaks = \(lims) seq(ceiling(lims[1]), floor(lims[2]), by = 2))
+
+  y_lab <- if (is.null(Occ_mod$sp.names)) c(occupancy = "Occupancy probability", detection = "Detection probability")[[response]] else c(occupancy = "Mean occupancy across species", detection = "Mean detection across species")[[response]]
+  has_re <- isTRUE(Occ_mod[[c(occupancy = "muRE", detection = "pRE")[[response]]]])
+  re_label <- c(occupancy = "with no spatial effect", detection = "")[[response]]
+  if (has_re) re_label <- paste(c(occupancy = "at an average farm unit", detection = "for an average collector team")[[response]], re_label)
+  caption <- sprintf("%s. Bold: mean across %d species, %g%% CrI, %s; other covariates at their mean or reference level%s.%s", model_tag, length(sp_names), 100 * settings$ci_level, str_trim(re_label), if (is.null(marg)) "" else paste0(", averaged over ", marg, " weighted by its levels' shares of location-periods"), if (show_species) " Faint: posterior mean of each species." else "")
+  marginal_plot <- marginal_plot +
+    labs(x = if (is.null(focal_cont)) NULL else settings$axis_labels[x_var] %|% x_var, y = y_lab, color = NULL, fill = NULL, caption = if (settings$show_caption) str_wrap(caption, 110) else NULL) +
+    theme(plot.caption = element_text(hjust = 0))
+
+  out_file <- paste0(out_dir, "/marginal_", paste(c(model_tag, tolower(c(focal_cat, focal_cont))), collapse = "_"), if (settings$facet_by_cat) "_facet" else "", ".png")
+  ggsave(out_file, marginal_plot, width = 8, height = 5.5, bg = "white")
+  print(marginal_plot)
+  # The community curve's draws (draws x predictions, columns in the order of the plot data's rows) ride on the returned plot for callers that show the full posterior
+  attr(marginal_plot, "comm_draws") <- comm_draws
+  # The returned plot keeps this function's environment, so drop the fit and prediction array, or every kept plot holds its ~2 GB fit
+  rm(Occ_mod, coefs, pred_samples, X)
+  invisible(marginal_plot)
+}
