@@ -656,3 +656,37 @@ make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, 
   rm(Occ_mod, coefs, pred_samples, X)
   invisible(marginal_plot)
 }
+
+## Post-hoc trait models
+# Display labels for the trait-model contrasts (each silvopasture type vs pasture and vs forest), the trait terms, and the order of the trait models, shared by the post-hoc trait script and the progress report
+posthoc_contrast_labels <- c(Lf_vs_pasture = "(a) Live fences vs. pasture", Dt_vs_pasture = "(b) Dispersed trees vs. pasture", Lf_vs_forest = "(c) Live fences vs. forest", Dt_vs_forest = "(d) Dispersed trees vs. forest")
+posthoc_term_labels <- c(
+  Body_size = "Body size (PC1 of mass, tail, tarsus)", HWI = "Hand-wing index", Beak_size = "Beak size (PC1)", Beak_shape = "Beak shape (PC2)",
+  Eye_resid = "Eye size relative to body size",
+  Habitat.DensityOpen = "Open habitat (vs. dense)", Habitat.DensitySemi_open = "Semi-open habitat (vs. dense)", Migration_avoLong_distance = "Long-distance migrant (vs. resident)", Migration_avoPartial = "Partial migrant (vs. resident)",
+  Trophic.LevelHerbivore = "Herbivore (vs. carnivore)", Trophic.LevelOmnivore = "Omnivore (vs. carnivore)", Gen_length = "Generation length",
+  Elev_range = "Elevational range", Range.Size = "Geographic range size", Forest_specialization = "Forest specialization", Habitat_breadth = "Habitat breadth", Diet_breadth = "Diet breadth",
+  Clutch_mean = "Clutch size", Nest_ground_bushTRUE = "Nests on the ground or in bushes", N_nest_locs_sheard = "Number of nest sites used", Nest_exposure = "Nest enclosure (open to enclosed)"
+)
+# Trait models in the coefficient plot from top to bottom: life history sits between specialization and clutch size, as clutch size marks both life-history speed and nesting, and eye size (light sensitivity) bridges morphology and specialization
+posthoc_model_order <- c("Morphology", "Eye_size", "Specialization", "Life_history", "Clutch_size", "Nest_location", "Nest_exposure")
+
+# Coefficient plot of the trait models: posterior mean and 95% CrI of every non-intercept coefficient, one column per contrast and one row block per trait model, colored by whether the CrI excludes zero; posthoc_summary is the post-hoc trait script's summary table (Contrast, Model, Term, Mean, Lower, Upper)
+plot_posthoc_traits <- function(posthoc_summary, contrast_labels = posthoc_contrast_labels, term_labels = posthoc_term_labels, model_order = posthoc_model_order) {
+  posthoc_summary |>
+    dplyr::filter(Term != "(Intercept)") |>
+    dplyr::mutate(Contrast = factor(contrast_labels[Contrast], levels = contrast_labels),
+                  Model = factor(Model, levels = model_order),
+                  Trait = forcats::fct_rev(forcats::fct_inorder(term_labels[Term])),
+                  Direction = dplyr::case_when(Lower > 0 ~ "Positive", Upper < 0 ~ "Negative", .default = "Overlaps zero")) |>
+    ggplot2::ggplot(ggplot2::aes(x = Mean, y = Trait, colour = Direction)) +
+    ggplot2::geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
+    ggplot2::geom_errorbarh(ggplot2::aes(xmin = Lower, xmax = Upper), height = 0) +
+    ggplot2::geom_point(size = 1.5) +
+    # One row block per trait model, separated by space instead of labelled strips; the caption names the models
+    ggplot2::facet_grid(Model ~ Contrast, scales = "free_y", space = "free_y") +
+    ggplot2::scale_colour_manual(values = c(Positive = "#2a78d6", Negative = "#c2410c", `Overlaps zero` = "grey55"), guide = "none") +
+    ggplot2::labs(x = "Change in the silvopasture type's effect (log-odds)", y = NULL) +
+    ggplot2::theme_minimal(base_size = 8) +
+    ggplot2::theme(strip.text.y = ggplot2::element_blank(), strip.text.x = ggplot2::element_text(face = "bold", hjust = 0, size = 8), panel.spacing.y = ggplot2::unit(6, "pt"), panel.spacing.x = ggplot2::unit(8, "pt"), panel.border = ggplot2::element_rect(fill = NA, colour = "grey85"))
+}

@@ -73,8 +73,6 @@ if (!all(file.exists(c(fig_paths, summary_paths)))) stop("Missing file(s): ", pa
 nmds_stress_limits <- c(0.01, 0.2)
 # Trait coefficients with P(>0) at or above this value, or at or below one minus it, are named in the text as the clearest tendencies (the figure colours those whose 95% CrI excludes zero)
 trait_p_strong <- 0.9
-# Trait models in the figure from top to bottom: life history sits between specialization and clutch size, as clutch size marks both life-history speed and nesting, and eye size (light sensitivity) bridges morphology and specialization
-trait_model_order <- c("Morphology", "Eye_size", "Specialization", "Life_history", "Clutch_size", "Nest_location", "Nest_exposure")
 
 split_labels <- c(Pastizales = "Pasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest")
 type_terms <- c(Live_fence = "Habitat_splitLive_fence", Dispersed_trees = "Habitat_splitDispersed_trees")
@@ -214,16 +212,9 @@ posthoc_all <- read_csv(posthoc_path, show_col_types = FALSE)
 posthoc_terms <- filter(posthoc_all, Term != "(Intercept)")
 n_traits <- n_distinct(posthoc_terms$Trait)
 n_trait_models <- n_distinct(posthoc_terms$Model)
-contrast_labels <- c(Lf_vs_pasture = "(a) Live fences vs. pasture", Dt_vs_pasture = "(b) Dispersed trees vs. pasture", Lf_vs_forest = "(c) Live fences vs. forest", Dt_vs_forest = "(d) Dispersed trees vs. forest")
-# Display labels for the trait terms, used in the text and the trait figure
-term_labels <- c(
-  Body_size = "Body size (PC1 of mass, tail, tarsus)", HWI = "Hand-wing index", Beak_size = "Beak size (PC1)", Beak_shape = "Beak shape (PC2)",
-  Eye_resid = "Eye size relative to body size",
-  Habitat.DensityOpen = "Open habitat (vs. dense)", Habitat.DensitySemi_open = "Semi-open habitat (vs. dense)", Migration_avoLong_distance = "Long-distance migrant (vs. resident)", Migration_avoPartial = "Partial migrant (vs. resident)",
-  Trophic.LevelHerbivore = "Herbivore (vs. carnivore)", Trophic.LevelOmnivore = "Omnivore (vs. carnivore)", Gen_length = "Generation length",
-  Elev_range = "Elevational range", Range.Size = "Geographic range size", Forest_specialization = "Forest specialization", Habitat_breadth = "Habitat breadth", Diet_breadth = "Diet breadth",
-  Clutch_mean = "Clutch size", Nest_ground_bushTRUE = "Nests on the ground or in bushes", N_nest_locs_sheard = "Number of nest sites used", Nest_exposure = "Nest enclosure (open to enclosed)"
-)
+contrast_labels <- posthoc_contrast_labels
+# Display labels for the trait terms (shared functions file), used in the text and the trait figure
+term_labels <- posthoc_term_labels
 # Per contrast: coefficients whose 95% CrI excludes zero, the R2 range, and the clearest tendencies as "label (mean, CrI; P(>0))" phrases, strongest first
 trait_summary <- map(set_names(names(contrast_labels)), \(ct) {
   x <- filter(posthoc_terms, Contrast == ct)
@@ -240,7 +231,7 @@ stopifnot(trait_summary$Lf_vs_pasture$n_excl0 == 0, trait_summary$Dt_vs_pasture$
           all(map_lgl(c("Lf_vs_forest", "Dt_vs_forest"), \(ct) trait_excl0(ct, "Habitat.DensityOpen", 1) && trait_excl0(ct, "Habitat.DensitySemi_open", 1))), trait_excl0("Lf_vs_forest", "Forest_specialization", -1))
 # Model names with their species counts, for the trait figure caption
 model_labels <- c(Morphology = "morphology", Eye_size = "eye size", Life_history = "life history", Specialization = "specialization", Clutch_size = "clutch size", Nest_location = "nest location", Nest_exposure = "nest enclosure")
-model_n_text <- distinct(filter(posthoc_all, Contrast == "Lf_vs_pasture"), Model, N_species) %>% arrange(match(Model, trait_model_order)) %>% with(paste0(model_labels[Model], " ", N_species))
+model_n_text <- distinct(filter(posthoc_all, Contrast == "Lf_vs_pasture"), Model, N_species) %>% arrange(match(Model, posthoc_model_order)) %>% with(paste0(model_labels[Model], " ", N_species))
 
 ## NMDS
 nmds <- readRDS(nmds_cache_path)
@@ -383,21 +374,7 @@ Relative to forest, `r trait_summary$Lf_vs_forest$n_excl0` of `r trait_summary$L
 #| fig-cap: !expr paste0("Trait models of species' effects of live fences and dispersed trees relative to pasture (a, b) and relative to forest (c, d), from the base model. Points and bars are the posterior mean and 95% credible interval of each coefficient, the change in a species' effect (logit scale) per standard deviation of a continuous trait, or relative to the reference level of a categorical trait; positive values mean species with more of the trait fare better in the silvopasture type. Traits are grouped by model (", knitr::combine_words(model_n_text), " species, those with data for every trait in the model). Coefficients whose 95% credible interval excludes zero are coloured (blue positive, orange negative).")
 #| fig-height: 6
 #| fig-width: 9
-posthoc_terms %>%
-  mutate(Contrast = factor(contrast_labels[Contrast], levels = contrast_labels),
-         Model = factor(Model, levels = trait_model_order),
-         Trait = fct_rev(fct_inorder(term_labels[Term])),
-         Direction = case_when(Lower > 0 ~ "Positive", Upper < 0 ~ "Negative", .default = "Overlaps zero")) %>%
-  ggplot(aes(x = Mean, y = Trait, colour = Direction)) +
-  geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
-  geom_errorbarh(aes(xmin = Lower, xmax = Upper), height = 0) +
-  geom_point(size = 1.5) +
-  # One row block per trait model, separated by space instead of labelled strips; the caption names the models
-  facet_grid(Model ~ Contrast, scales = "free_y", space = "free_y") +
-  scale_colour_manual(values = c(Positive = "#2a78d6", Negative = "#c2410c", `Overlaps zero` = "grey55"), guide = "none") +
-  labs(x = "Change in the silvopasture type's effect (log-odds)", y = NULL) +
-  theme_minimal(base_size = 8) +
-  theme(strip.text.y = element_blank(), strip.text.x = element_text(face = "bold", hjust = 0, size = 8), panel.spacing.y = unit(6, "pt"), panel.spacing.x = unit(8, "pt"), panel.border = element_rect(fill = NA, colour = "grey85"))
+plot_posthoc_traits(posthoc_terms)
 ```
 
 ## Takeaways

@@ -237,6 +237,12 @@ postHoc_summary <- imap(postHoc_fits, \(fits, contrast) imap(fits, \(fit, nm) {
   mutate(across(c(Mean, Lower, Upper, P_positive, Bayes_R2), \(x) round(x, 3)))
 write_csv(postHoc_summary, paste0("Derived/Excels/postHoc_traits_", sub("\\.rds$", "", basename(Occ_mod_path)), ".csv"))
 
+## Coefficient plot of every trait model by contrast (the progress report draws the same plot), named after the occupancy fit
+dir.create("Figures/postHoc_traits", showWarnings = FALSE)
+postHoc_plot <- plot_posthoc_traits(postHoc_summary)
+ggsave(paste0("Figures/postHoc_traits/postHoc_traits_", sub("\\.rds$", "", basename(Occ_mod_path)), ".png"), postHoc_plot, width = 9, height = 6, bg = "white")
+print(postHoc_plot)
+
 # Inspect Threatened species ------------------------------------------------------
 tibble(Species_ayerbe = str_replace(names(y_draws), "_", " "), 
        Response = colMeans(y_draws)) %>% 
