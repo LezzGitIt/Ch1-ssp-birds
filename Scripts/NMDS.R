@@ -148,6 +148,7 @@ if (file.exists(nmds_cache)) {
   cached <- readRDS(nmds_cache)
 } else {
   cached <- list(nmds_ref = fit_nmds(dist_mean), nmds_draws = map(comm_l, fit_nmds))
+  dir.create(dirname(nmds_cache), showWarnings = FALSE, recursive = TRUE)
   saveRDS(cached, nmds_cache)
 }
 nmds_ref <- cached$nmds_ref

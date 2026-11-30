@@ -106,7 +106,9 @@ Ft_morph <- Ft_spp %>%
   filter(if_all(all_of(covariates_morph), ~ !is.na(.x)))
 
 # Create list required by postHocLM
-postHoc_l_morph <- list(y = y_draws, covs = Ft_morph)
+Spp_morph <- Ft_morph %>% pull(Species_ayerbe) %>%
+  str_replace(" ", "_")
+postHoc_l_morph <- list(y = y_draws %>% select(all_of(Spp_morph)), covs = Ft_morph)
 
 # >Eye --------------------------------------------------------------------
 Ft_eye <- Ft_spp %>% filter(!is.na(Eye_resid)) %>% 
@@ -127,7 +129,9 @@ Ft_lh <- Ft_spp %>%
   mutate(Migration_avo = fct_relevel(Migration_avo, "Sedentary")) %>%
   # postHocLM cannot accept any missing values in covariates
   filter(if_all(all_of(c(covariates_lh, covariates_specialization)), ~ !is.na(.x)))
-postHoc_l_lh <- list(y = y_draws, covs = Ft_lh)
+Spp_lh <- Ft_lh %>% pull(Species_ayerbe) %>%
+  str_replace(" ", "_")
+postHoc_l_lh <- list(y = y_draws %>% select(all_of(Spp_lh)), covs = Ft_lh)
 
 # >Clutch -----------------------------------------------------------------
 # Clutch_mean (95 of 99 species) rather than BirdLife's Clutch_bl (68 of 99; r = 0.85)
