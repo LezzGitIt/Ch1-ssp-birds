@@ -355,29 +355,48 @@ Feature_summary <- Alloc |>
   select(Farm, Rep, Summary) |>
   unnest(Summary)
 saveRDS(list(Cells = Scenario_cells, Features = Feature_summary, Farm_info = Farm_info, Type_mix = Type_mix, Map_coefs = Map_coefs, Settings = list(Steps_pts = Steps_pts, N_alloc = N_alloc, Alloc_seed = Alloc_seed, Scale_feature_size = Scale_feature_size)), Cell_covs_rds)
-## Added features of the first replicate at the highest step, for maps and Google Earth
-Rep1 <- filter(Alloc, Rep == 1) |> mutate(Pieces = map2(Farm, Steps, \(farm, steps) mutate(steps[[length(steps)]], Farm = farm))) |> pull(Pieces) |> bind_rows()
+## Added features of the first replicate at every step (steps are nested, so each step's set contains the previous one's), for maps; the highest step also goes to Google Earth
+Rep1 <- filter(Alloc, Rep == 1) |> mutate(Pieces = map2(Farm, Steps, \(farm, steps) imap(steps, \(p, step) mutate(p, Farm = farm, Step = as.numeric(step))) |> bind_rows())) |> pull(Pieces) |> bind_rows()
 unlink(Features_gpkg)
-st_write(Rep1, Features_gpkg, quiet = TRUE)
+st_write(filter(Rep1, Step == max(Steps_pts)) |> select(-Step), Features_gpkg, quiet = TRUE)
 
 # Figures ----
-## Per farm: the grid classifier's label before and at the highest step (first replicate), with the added features drawn over the land cover
-farm_map <- function(farm) {
+## Per farm, two figures: the digitized land cover with the added features at baseline and each step (first replicate), and the grid classifier's cell labels before and at the highest step
+Added_cols <- c(`Dispersed-tree stand` = "#00b050", `Live fence` = "#d55e00", `Isolated-tree crown` = "#7b3294")
+Existing_cols <- c(Pasture = "#f7f1b5", Forest = "#1b5e20", `Dispersed trees` = "#a5d6a7", `Live fence` = "#f3c27a", Other = "grey80")
+feature_steps_map <- function(farm) {
   cells_sf <- filter(Farm_cells, Farm == farm) |> select(Cell)
-  before <- left_join(cells_sf, filter(Scenario_cells, Farm == farm, Rep == 1, Step == 0) |> select(Cell, Label), by = "Cell")
-  after <- left_join(cells_sf, filter(Scenario_cells, Farm == farm, Rep == 1, Step == max(Steps_pts)) |> select(Cell, Label), by = "Cell")
-  pieces <- filter(Rep1, Farm == farm) |> mutate(Added = factor(case_when(Type == "Stand" ~ "Dispersed-tree stand", Type == "Crown" ~ "Isolated-tree crown", .default = "Live fence"), levels = c("Dispersed-tree stand", "Live fence", "Isolated-tree crown")))
-  label_map <- \(d, title) ggplot(mutate(d, Label = factor(Habitat_labels[as.character(Label)], levels = Habitat_labels))) + geom_sf(aes(fill = Label), colour = "white", linewidth = 0.1) +
+  existing <- Lc_class |>
+    st_intersection(st_union(cells_sf)) |>
+    mutate(Existing = factor(case_when(Class == "Forest" ~ "Forest", Class == "Pasture" ~ "Pasture", str_starts(Class, "Lf_") ~ "Live fence", Class %in% c("Stand", "Crown", "Iss") ~ "Dispersed trees", .default = "Other"), levels = names(Existing_cols)))
+  pieces <- filter(Rep1, Farm == farm) |> mutate(Added = factor(case_when(Type == "Stand" ~ "Dispersed-tree stand", Type == "Crown" ~ "Isolated-tree crown", .default = "Live fence"), levels = names(Added_cols)))
+  panels <- map(c(0, Steps_pts), \(step) {
+    ggplot() +
+      geom_sf(data = existing, aes(fill = Existing), colour = NA) +
+      scale_fill_manual(values = Existing_cols, drop = FALSE, name = "Existing land cover") +
+      ggnewscale::new_scale_fill() +
+      geom_sf(data = filter(pieces, Step == step), aes(fill = Added), colour = "black", linewidth = 0.05) +
+      scale_fill_manual(values = Added_cols, drop = FALSE, name = "Added") +
+      geom_sf(data = st_union(cells_sf), fill = NA, colour = "grey40", linewidth = 0.3) +
+      labs(title = if (step == 0) "Baseline" else sprintf("+%d points", step)) +
+      theme_void()
+  })
+  wrap_plots(panels, nrow = 1) + plot_layout(guides = "collect") + plot_annotation(title = farm, subtitle = "Silvopasture canopy added over the farm grid (percentage points)")
+}
+label_steps_map <- function(farm) {
+  cells_sf <- filter(Farm_cells, Farm == farm) |> select(Cell)
+  label_map <- \(step, title) left_join(cells_sf, filter(Scenario_cells, Farm == farm, Rep == 1, Step == step) |> select(Cell, Label), by = "Cell") |>
+    mutate(Label = factor(Habitat_labels[as.character(Label)], levels = Habitat_labels)) |>
+    ggplot() + geom_sf(aes(fill = Label), colour = "white", linewidth = 0.1) +
     scale_fill_manual(values = Label_cols, drop = FALSE) + labs(title = title, fill = "Cell label") + theme_void()
-  feature_map <- ggplot() + geom_sf(data = cells_sf, fill = "grey95", colour = "grey80", linewidth = 0.1) +
-    geom_sf(data = filter(Grid_lc, lc_typ2 == "forest") |> st_intersection(st_union(cells_sf)), fill = "#1b5e20", colour = NA, alpha = 0.5) +
-    geom_sf(data = pieces, aes(fill = Added), colour = NA) + scale_fill_manual(values = c(`Dispersed-tree stand` = "#66bb6a", `Live fence` = "#e69f00", `Isolated-tree crown` = "#7b3294"), drop = FALSE) +
-    labs(title = sprintf("c) Added features, +%d points", max(Steps_pts)), fill = "Added") + theme_void()
-  label_map(before, "a) Before") + theme(legend.position = "none") + label_map(after, sprintf("b) +%d points of silvopasture canopy", max(Steps_pts))) + feature_map + plot_layout(ncol = 3, guides = "collect") + plot_annotation(title = farm)
+  label_map(0, "a) Baseline") + label_map(max(Steps_pts), sprintf("b) +%d points of silvopasture canopy", max(Steps_pts))) + plot_layout(ncol = 2, guides = "collect") + plot_annotation(title = farm)
 }
 walk(Scenario_farms, \(farm) {
-  p <- farm_map(farm)
-  ggsave(file.path(Fig_dir, sprintf("Grid_scenario_map_%s.png", farm)), p, width = 13, height = 5, dpi = 200, bg = "white")
+  p <- feature_steps_map(farm)
+  ggsave(file.path(Fig_dir, sprintf("Grid_scenario_features_%s.png", farm)), p, width = 14, height = 4.5, dpi = 200, bg = "white")
+  print(p)
+  p <- label_steps_map(farm)
+  ggsave(file.path(Fig_dir, sprintf("Grid_scenario_labels_%s.png", farm)), p, width = 9, height = 4.5, dpi = 200, bg = "white")
   print(p)
 })
 
@@ -389,14 +408,17 @@ Step_summary <- Scenario_cells |>
   summarise(Median = median(value), Lo = quantile(value, 0.05), Hi = quantile(value, 0.95), .by = c(Farm, Step, Covariate)) |>
   mutate(Covariate = recode(Covariate, Ssp_cw = "Silvopasture canopy within 300 m (%)", Ssp_cw_ring = "Silvopasture canopy, 50-300 m ring (%)", Cover_h1500 = "Canopy cover within 1.5 km (%)", Height_h1500 = "Canopy height within 1.5 km (m)",
                             !!!set_names(paste("Mean probability:", Habitat_labels), paste0("P_", names(Habitat_labels)))))
-Step_plot <- ggplot(Step_summary, aes(Step, Median, colour = Farm)) +
-  geom_pointrange(aes(ymin = Lo, ymax = Hi), position = position_dodge(width = 1.5), size = 0.3) +
-  geom_line(position = position_dodge(width = 1.5)) +
-  facet_wrap(~ Covariate, scales = "free_y", ncol = 4) +
-  labs(x = "Silvopasture canopy added over the farm grid (percentage points)", y = "Mean over unmasked cells") +
-  theme(strip.text = element_text(size = 8), legend.position = "bottom")
-ggsave(file.path(Fig_dir, "Grid_scenario_covariates_by_step.png"), Step_plot, width = 12, height = 6, dpi = 200, bg = "white")
-print(Step_plot)
+## One row of four panels each: the landscape covariates, and the cells' mean habitat probabilities from the grid classifier
+walk(list(covariates = FALSE, probabilities = TRUE), \(is_prob) {
+  p <- ggplot(filter(Step_summary, str_detect(Covariate, "^Mean probability") == is_prob), aes(Step, Median, colour = Farm)) +
+    geom_pointrange(aes(ymin = Lo, ymax = Hi), position = position_dodge(width = 1.5), size = 0.3) +
+    geom_line(position = position_dodge(width = 1.5)) +
+    facet_wrap(~ Covariate, scales = "free_y", nrow = 1) +
+    labs(x = "Silvopasture canopy added over the farm grid (percentage points)", y = "Mean over unmasked cells") +
+    theme(strip.text = element_text(size = 8), legend.position = "bottom")
+  ggsave(file.path(Fig_dir, sprintf("Grid_scenario_%s_by_step.png", if (is_prob) "probabilities" else "covariates")), p, width = 12, height = 3.5, dpi = 200, bg = "white")
+  print(p)
+})
 
 # Report ----
 cat("Features added per replicate (median over replicates), by farm, step and type:\n")
