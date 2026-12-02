@@ -79,6 +79,14 @@ Scenario_labels <- c(disc_pasture_to_lf = "Pasture to\nlive fence", disc_pasture
 Scenario_titles <- c(disc_pasture_to_lf = "Pasture to live fence, point count circle (50 m)", disc_pasture_to_dt = "Pasture to dispersed trees, point count circle (50 m)", disc_lf_to_pasture = "Live fence to pasture, point count circle (50 m)", disc_dt_to_pasture = "Dispersed trees to pasture, point count circle (50 m)",
   buffer_pasture_to_lf = "All pasture to live fence, within 300 m", buffer_pasture_to_dt = "All pasture to dispersed trees, within 300 m", buffer_ssp_to_pasture = "All silvopasture to pasture, within 300 m")
 
+## Focus scenarios, drawn alone in a slimmed ordination figure and in the ranked species figure
+Focus_scenarios <- c("buffer_pasture_to_lf", "buffer_pasture_to_dt")
+## Ranked species figure: species named at each end of the pasture-to-dispersed-trees ranking, the posterior probability of a gain beyond which a change counts as likely, and common names for the species likely to be named (scientific name otherwise)
+Rank_label_n <- c(top = 5, bottom = 3)
+P_gain_cut <- 0.9
+Common_names <- c(Setophaga_striata = "Blackpoll Warbler", Camptostoma_obsoletum = "Southern Beardless-Tyrannulet", Piranga_rubra = "Summer Tanager", Troglodytes_aedon = "House Wren", Pachyramphus_polychopterus = "White-winged Becard",
+  Sturnella_magna = "Eastern Meadowlark", Vanellus_chilensis = "Southern Lapwing", Zenaida_auriculata = "Eared Dove")
+
 # Functions ---------------------------------------------------------------
 # Bray-Curtis dissimilarity between matching rows of two draws x species matrices of occupancy probabilities
 bray_curtis_rows <- function(comm_a, comm_b) rowSums(abs(comm_a - comm_b)) / rowSums(comm_a + comm_b)
@@ -394,6 +402,27 @@ if (Species_set == "97") {
   print(Species_plot)
 }
 
+## Species ranked by their change in occupancy at the pasture location-periods of the focus scenarios (posterior median, one point per species), colored by the posterior probability of a gain, with the largest gains and losses of the pasture-to-dispersed-trees scenario named
+Evidence_levels <- c(sprintf("P(gain) > %.1f", P_gain_cut), "In between", sprintf("P(gain) < %.1f", 1 - P_gain_cut))
+Rank_df <- filter(Species, Scenario %in% Focus_scenarios, Habitat_from == "Pasture") %>%
+  mutate(Rank = rank(-dPsi_median, ties.method = "first"), Top = Rank <= Rank_label_n[["top"]], Bottom = Rank > n() - Rank_label_n[["bottom"]], .by = Scenario) %>%
+  mutate(Evidence = factor(case_when(P_gt0 > P_gain_cut ~ Evidence_levels[1], P_gt0 < 1 - P_gain_cut ~ Evidence_levels[3], .default = Evidence_levels[2]), levels = Evidence_levels),
+         Label = coalesce(unname(Common_names[Species]), str_replace(Species, "_", " ")),
+         Named = Scenario == "buffer_pasture_to_dt",
+         Scenario = factor(Scenario_titles[Scenario], levels = Scenario_titles[Focus_scenarios]))
+Rank_plot <- ggplot(Rank_df, aes(Rank, dPsi_median, color = Evidence)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_point(size = 1.3) +
+  ggrepel::geom_text_repel(data = filter(Rank_df, Named, Top), aes(label = Label), color = "black", size = 3.5, hjust = 0, nudge_x = 40, direction = "y", min.segment.length = 0, segment.color = "grey60") +
+  ggrepel::geom_text_repel(data = filter(Rank_df, Named, Bottom), aes(label = Label), color = "black", size = 3.5, hjust = 1, nudge_x = -40, direction = "y", min.segment.length = 0, segment.color = "grey60") +
+  facet_wrap(vars(Scenario)) +
+  scale_color_manual(values = set_names(c("#2c7bb6", "grey70", "#d7191c"), Evidence_levels), name = NULL) +
+  labs(x = "Species, ranked by change", y = "Change in occupancy probability") +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "bottom")
+ggsave(file.path(Fig_dir, "Habitat_conversion_species_ranked.png"), Rank_plot, width = 12, height = 5, bg = "white")
+print(Rank_plot)
+
 ## Context dependence: change at each converted location in the point-count-circle scenarios against its canopy cover within 1.5 km, silvopasture canopy within 300 m and rainfall, with a straight line through the location medians of each scenario
 Ssp_label <- c(Ssp_cw = "Silvopasture canopy within 300 m (%)", Ssp_cw_ring = "Silvopasture canopy 50-300 m (%)")[[Ssp_col]]
 Context_df <- filter(Locations, Scenario %in% Disc_scenarios) %>%
@@ -442,19 +471,25 @@ Ellipses <- Real_scores %>%
   ungroup()
 Added_centroids <- summarise(Added_scores, across(c(NMDS1, NMDS2, NMDS1_new, NMDS2_new), mean), .by = c(Scenario, Habitat_from))
 
-## Real location-periods with their habitat's 1-SD ellipse, each changed location-period's move (thin arrows) and the move of each original habitat's mean position (bold arrows), by scenario
-Nmds_plot <- ggplot(mapping = aes(x = NMDS1, y = NMDS2)) +
-  geom_point(data = Real_scores, aes(color = Habitat), size = 0.5, alpha = 0.25) +
-  geom_path(data = Ellipses, aes(color = Habitat), linewidth = 0.6) +
-  geom_segment(data = Added_scores, aes(xend = NMDS1_new, yend = NMDS2_new, color = Habitat_from), linewidth = 0.2, alpha = 0.35, arrow = arrow(length = unit(0.06, "cm"))) +
-  geom_segment(data = Added_centroids, aes(xend = NMDS1_new, yend = NMDS2_new, color = Habitat_from), linewidth = 1.1, arrow = arrow(length = unit(0.2, "cm"), type = "closed")) +
-  facet_wrap(vars(Scenario), nrow = 2, labeller = label_wrap_gen(30)) +
-  scale_color_manual(values = level_colors, limits = names(level_colors), name = "Habitat") +
-  coord_equal() +
-  theme_bw(base_size = 12) +
-  theme(legend.position = "bottom")
+## Real location-periods with their habitat's 1-SD ellipse, each changed location-period's move (thin arrows) and the move of each original habitat's mean position (bold arrows), by scenario; all scenarios, then the focus scenarios alone
+nmds_plot <- \(scenarios, nrow) {
+  ggplot(mapping = aes(x = NMDS1, y = NMDS2)) +
+    geom_point(data = Real_scores, aes(color = Habitat), size = 0.5, alpha = 0.25) +
+    geom_path(data = Ellipses, aes(color = Habitat), linewidth = 0.6) +
+    geom_segment(data = filter(Added_scores, Scenario %in% Scenario_titles[scenarios]), aes(xend = NMDS1_new, yend = NMDS2_new, color = Habitat_from), linewidth = 0.2, alpha = 0.35, arrow = arrow(length = unit(0.06, "cm"))) +
+    geom_segment(data = filter(Added_centroids, Scenario %in% Scenario_titles[scenarios]), aes(xend = NMDS1_new, yend = NMDS2_new, color = Habitat_from), linewidth = 1.1, arrow = arrow(length = unit(0.2, "cm"), type = "closed")) +
+    facet_wrap(vars(Scenario), nrow = nrow, labeller = label_wrap_gen(30)) +
+    scale_color_manual(values = level_colors, limits = names(level_colors), name = "Habitat") +
+    coord_equal() +
+    theme_bw(base_size = 12) +
+    theme(legend.position = "bottom")
+}
+Nmds_plot <- nmds_plot(Scenarios$Scenario, nrow = 2)
 ggsave(file.path(Fig_dir, "Habitat_conversion_nmds.png"), Nmds_plot, width = 14, height = 8, bg = "white")
 print(Nmds_plot)
+Nmds_focus_plot <- nmds_plot(Focus_scenarios, nrow = 1)
+ggsave(file.path(Fig_dir, "Habitat_conversion_nmds_focus.png"), Nmds_focus_plot, width = 12, height = 6, bg = "white")
+print(Nmds_focus_plot)
 
 ## What the first two axes track: Spearman correlation of the real location-periods' scores with their covariates (scaled model columns) and expected richness, over all location-periods and within each habitat; and the species weighted-average scores
 Psi_mean <- t(colMeans(Psi_obs))
