@@ -51,7 +51,7 @@ Traits_csv <- "../Fd-pd/Derived/Functional_traits_ch1.csv"
 
 ## Primary model (Multi_spp_100 row 107) with the mean-survey-date coding in place of Year1: distance to the forest edge hinge-coded (Dist_open outside forest, Dist_inside inside it), 2 spatial factors with the loadings started at row 90's posterior means; every fit here is this model plus at most one ring term, all with the same seed
 tmsOcc_l_path <- "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_lc2711.rds"
-Lambda_inits_path <- "Derived/Rdata/Model_output/Temporal/lambda_inits_prec_nofarm_long_f2.rds"
+Lambda_inits_path <- "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_prec_nofarm_long_f2.rds"
 Primary_occ_formula <- ~ Habitat * Tot_prec + Dist_open + Dist_inside + ssp + Year_cont
 ## MCMC: 24,000 iterations with 12,000 burn-in, thinned by 30 (400 kept per chain, the most the species x site x period arrays allow in memory), 40% of the 60,000 iterations of row 107; row 107 refitted at this length matched it (all community coefficients within 0.08 posterior SD, max community Rhat 1.04, minimum community ESS 198; 2026-11-09)
 Primary_fit_settings <- list(
@@ -364,7 +364,7 @@ if (length(Soe_fit_tags) > 0) {
 
 # Compare radii ----
 ### Reads the saved fit summaries only (not the ~1.9 GB fits), so it runs whenever the script is sourced and the baseline plus at least one radius have been fitted. ΔWAIC < 0 means the ring term improves on the baseline; the canopy coefficient is on the standardised scale (per 1 SD of that radius) and per 10 percentage points of canopy cover (that radius's SD back-transformed), so radii with different spreads can be compared.
-Soe_summary_files <- list.files(Primary_fit_settings$out_dir, pattern = "^Occ_mod_98spp_soe_(baseline|r[0-9]+)_.*_summary\\.rds$", full.names = TRUE)
+Soe_summary_files <- list.files(file.path(Primary_fit_settings$out_dir, "Summaries"), pattern = "^Occ_mod_98spp_soe_(baseline|r[0-9]+)_.*_summary\\.rds$", full.names = TRUE)
 if (any(str_detect(Soe_summary_files, "_soe_baseline_")) && length(Soe_summary_files) > 1) {
   Soe_summaries <- map(Soe_summary_files, readRDS) %>%
     set_names(str_match(basename(Soe_summary_files), "_soe_(baseline|r[0-9]+)_")[, 2])
@@ -427,7 +427,7 @@ if (any(str_detect(Soe_summary_files, "_soe_baseline_")) && length(Soe_summary_f
 
 ## Cover-by-height fits ----
 ### The 'h' fits (ring cover, woody canopy height and their interaction) against the same baseline, from their saved summaries; coefficients are community-level means on the standardised scale (per 1 SD of that radius's cover or height), with the cover-only fit at the same radius for comparison
-Height_summary_files <- list.files(Primary_fit_settings$out_dir, pattern = "^Occ_mod_98spp_soe_h[0-9]+_.*_summary\\.rds$", full.names = TRUE)
+Height_summary_files <- list.files(file.path(Primary_fit_settings$out_dir, "Summaries"), pattern = "^Occ_mod_98spp_soe_h[0-9]+_.*_summary\\.rds$", full.names = TRUE)
 if (exists("Baseline_waic") && length(Height_summary_files) > 0) {
   Height_summaries <- map(Height_summary_files, readRDS) %>%
     set_names(str_match(basename(Height_summary_files), "_soe_h([0-9]+)_")[, 2])

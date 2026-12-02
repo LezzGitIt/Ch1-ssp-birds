@@ -87,7 +87,7 @@ Anchor_species <- c("Tyrannus_melancholicus", "Manacus_manacus", "Sturnella_magn
 ## 98 species: the 2-factor signed-distance fit (row 90), where factor 2 was informative, because 2-factor runs started at 0 often collapsed it (Jeff Doser's remedy for loadings that won't converge). 278 species: the 2-factor add_split short fit with its chains sign-aligned to the majority mode (Meta_gradient row 82), written on the laptop from the loadings extracted on the remote (2026-11-26), so it has no source fit here
 Lambda_start <- "earlier_fit"
 Lambda_source_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_prec_nofarm_long_f2_2026-11-05.rds", `275` = NA)[[Species_set]]
-Lambda_inits_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/lambda_inits_prec_nofarm_long_f2.rds", `275` = "Derived/Rdata/Model_output/Temporal/lambda_inits_278spp_add_split_f2_aligned.rds")[[Species_set]]
+Lambda_inits_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_prec_nofarm_long_f2.rds", `275` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_278spp_add_split_f2_aligned.rds")[[Species_set]]
 ## Settings passed to fit_temporal() (spOcc_fns.R); every fit is seeded so a rerun reproduces its draws exactly
 fit_settings <- list(det.formula = det.formula, priors = priors, n.neighbors = n.neighbors, n.factors = N_factors, batch.length = batch.length, ar1 = ar1, mcmc = if (Chain_length == "short") mcmc_short else mcmc_long, out_dir = "Derived/Rdata/Model_output/Temporal", seed = 20261107)
 

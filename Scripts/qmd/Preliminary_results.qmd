@@ -24,6 +24,7 @@ execute:
 #| label: config
 library(tidyverse)
 library(knitr)
+source("Scripts/spOcc_fns.R")
 
 # Three fits on the land cover as corrected on 2026-11-27 (97 species), with silvopasture split into live fence and dispersed trees: the DAG base model (habitat contrasts, species effects, NMDS and trait models), the habitat-conversion model with every habitat interaction except time (context and surrounding-silvopasture figures) and the base model plus habitat by time (time figure); to switch fits, change these paths and rerun the marginal-effects, NMDS and post-hoc trait scripts on them so the figure and table paths below exist
 model_paths <- c(
@@ -32,7 +33,7 @@ model_paths <- c(
   time = "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_year_f2_inits_2026-11-28.rds"
 )
 # Each fit's saved summary (community-level draws and convergence), so only the base model's ~2 GB fit is read (for the species-level effects)
-summary_paths <- str_replace(model_paths, "\\.rds$", "_summary.rds") |> set_names(names(model_paths))
+summary_paths <- fit_summary_path(model_paths) |> set_names(names(model_paths))
 # Species with P(live fence > dispersed trees) at or above this value, or at or below one minus it, are named in the text
 split_p_strong <- 0.9
 # Stacked list the multi-season list was built from (one row per surveyed location x survey period), for the data summary and the covariate scales
@@ -94,7 +95,6 @@ rm(fit); invisible(gc())
 stacked <- readRDS(stacked_list_path)
 summaries <- map(summary_paths, readRDS)
 Ft <- read_csv(traits_path, show_col_types = FALSE) %>% mutate(Species = str_replace(Species_ayerbe, " ", "_"))
-source("Scripts/spOcc_fns.R")
 
 # Formatting helpers: posterior mean with 95% CrI, the posterior probability that a quantity is positive, and whether the 95% CrI excludes zero
 fmt_ci <- function(x, digits = 2) sprintf(paste0("%.", digits, "f (95%% CrI %.", digits, "f to %.", digits, "f)"), mean(x), quantile(x, 0.025), quantile(x, 0.975))

@@ -110,11 +110,14 @@ plot_gof <- function(gof_tbl){
 }
 
 ## Fit summary
+# Path of a fit's summary file (vectorized): <fit folder>/Summaries/<fit name>_summary.rds, so the small summaries sit apart from the ~2 GB fits
+fit_summary_path <- function(fit_path) file.path(dirname(fit_path), "Summaries", sub("\\.rds$", "_summary.rds", basename(fit_path)))
+
 # Condense a fitted multi-species model (object or .rds path) into a small list holding everything the model log (spOcc_model_notes.xlsx) records, plus the community-level draws, so a fit made on another machine can be logged and its community effects explored without moving the multi-GB fit; saved as an .rds when save_path is given (default for a path input: the fit's name with a _summary suffix)
 # gof_draws: number of posterior draws the goodness-of-fit check uses, drawn at random (gof_seed) from all chains; NULL uses every draw
 summarize_fit <- function(fit, save_path = NULL, gof = FALSE, gof_draws = 200, gof_seed = 1){
   if (is.character(fit)) {
-    if (is.null(save_path)) save_path <- sub("\\.rds$", "_summary.rds", fit)
+    if (is.null(save_path)) save_path <- fit_summary_path(fit)
     fit_file <- basename(fit)
     fit <- readRDS(fit)
   } else {
@@ -212,6 +215,7 @@ summarize_fit <- function(fit, save_path = NULL, gof = FALSE, gof_draws = 200, g
     out$gof_mean <- tapply(gof_tbl$bayes_p, gof_tbl$group, mean)
   }
   if (!is.null(save_path)) {
+    dir.create(dirname(save_path), recursive = TRUE, showWarnings = FALSE)
     saveRDS(out, save_path)
     cat("Saved fit summary", save_path, "\n")
   }
@@ -305,8 +309,8 @@ fit_temporal <- function(data, occ.formula, tag, settings, mcmc = settings$mcmc,
   cat("Finished", tag, format(Sys.time()), "| wall", format(Sys.time() - start), "\n")
   if (!smoke) {
     saveRDS(mod, save_path); cat("SAVED", save_path, "\n")
-    # Small summary beside the fit for the model log, so a fit from another machine can be logged without copying it; an error here must not stop the sections still to run
-    tryCatch(summarize_fit(mod, sub("\\.rds$", "_summary.rds", save_path)), error = function(e) message("Fit summary failed: ", conditionMessage(e)))
+    # Small summary in the Summaries/ subfolder for the model log, so a fit from another machine can be logged without copying it; an error here must not stop the sections still to run
+    tryCatch(summarize_fit(mod, fit_summary_path(save_path)), error = function(e) message("Fit summary failed: ", conditionMessage(e)))
   }
   mod
 }

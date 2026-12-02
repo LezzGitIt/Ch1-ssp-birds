@@ -41,7 +41,7 @@ Run from the repository root (open `Ch1-ssp-birds.Rproj`). Survey tables, point 
 | `Scripts/spOcc_fns.R` | Shared functions, sourced by the scripts above, including `fit_temporal()`, which fits and saves one multi-season model |
 | `Scripts/DAGs.R`, `Scripts/qmd/Math.qmd` | Causal diagrams and model notation; `DAGs.R` also tests the main DAG's implied conditional independencies among the measured covariates (`Derived/Excels/DAG_local_tests.csv`, `Figures/DAGs/dag_complex_local_tests.png`; needs the `CCP` package) |
 
-Data lists and fitted models are saved under `Derived/Rdata/`, split by data structure: `Model_input/Stacked/` and `Model_input/Temporal/` (data lists), `Model_output/Stacked/` and `Model_output/Temporal/` (fits).
+Data lists and fitted models are saved under `Derived/Rdata/`, split by data structure: `Model_input/Stacked/` and `Model_input/Temporal/` (data lists), `Model_output/Stacked/` and `Model_output/Temporal/` (fits). In each multi-season fit folder, the small fit summaries (`<fit>_summary.rds`, read by the model log and the reports instead of the ~2 GB fits) are in a `Summaries/` subfolder, and `Model_output/Temporal/Loadings/` holds the factor-loadings starting values and loadings extracts.
 
 `Scripts/_archive/` holds superseded scripts kept for reference. `Data/`, `Derived/`, `Figures/`, `Extra_scripts/` and `Docs/` (correspondence drafts) are local and not tracked.
 
