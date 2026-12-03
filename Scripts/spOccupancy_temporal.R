@@ -66,9 +66,18 @@ occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw +
 occ_formulas$full1500_f300_cw_lc50 <- ~ (Forest_50 + Lf_50 + Dtiss_50) * (Cover_h1500 + Ssp_cw + Tot_prec) + Other_50 + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open_geom + Dist_inside_geom + Year_cont
 ## Swap in the chosen silvopasture cover term (the formulas are written with Ssp_cw)
 occ_formulas <- map(occ_formulas, \(f) as.formula(str_replace_all(deparse1(f), "\\bSsp_cw\\b", Ssp_cov)))
-## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover and _short for the shorter chains
-fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (Chain_length == "short") "_short")
-det.formula <- ~ Forest_bin + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
+## Forest in detection, chosen by run argument (user, 2026-12-02; detectability may be as high at the forest edge as in the open): none = Forest_bin from the habitat label (every fit to 2026-12-01); 'fbin<depth>' (e.g. fbin0) = Forest_bin from geometry, 1 only where the point lies more than <depth> m inside a digitized forest polygon; 'fedge<depth>' (e.g. fedge10) = three levels, open (non-forest label, the reference), forest edge (forest label, at most <depth> m inside the polygon or outside it) and forest interior, as two indicators
+Forest_det_arg <- str_subset(run_sections, "^(fbin|fedge)[0-9]+$")
+stopifnot(length(Forest_det_arg) <= 1)
+Forest_det_def <- if (length(Forest_det_arg)) str_extract(Forest_det_arg, "^[a-z]+") else "label"
+Forest_det_depth_m <- if (length(Forest_det_arg)) as.numeric(str_extract(Forest_det_arg, "[0-9]+$")) else NA
+## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _fbin<depth> or _fedge<depth> for the forest detection terms and _short for the shorter chains
+fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Chain_length == "short") "_short")
+det.formula <- if (Forest_det_def == "fedge") {
+  ~ Forest_edge + Forest_interior + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
+} else {
+  ~ Forest_bin + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
+}
 
 ## MCMC settings: 60,000 iterations, 30,000 burn-in, thinned by 75 (400 kept per chain); the species x site x period posterior arrays (z, psi, likelihood) are 3.6x the stacked size, and at 3,000 kept samples assembling them exceeded R's 18 GB memory limit (2026-10-30)
 batch.length <- 25
@@ -222,6 +231,19 @@ for (v in c("Forest_50", "Lf_50", "Dtiss_50", "Other_50")) oc[[v]] <- to_site_pe
 ## Hinge terms with forest defined by geometry (point inside a forest polygon, negative distance to the edge) rather than by the habitat label, for models without habitat
 oc[c("Dist_open_geom", "Dist_inside_geom")] <- hinge_distance(Dist_m, Dist_m < 0, Dist_scaling$SD)
 tmsOcc_l$occ.covs <- oc
+
+## Forest detection terms from geometry when chosen (location x period values recycled over the visits; NA where no visit was made, like the label-based Forest_bin)
+to_visits <- \(m, template) ifelse(is.na(template), NA, array(as.numeric(m), dim(template)))
+Fb_label <- tmsOcc_l$det.covs$Forest_bin
+if (Forest_det_def == "fbin") {
+  tmsOcc_l$det.covs$Forest_bin <- to_visits(Dist_m < -Forest_det_depth_m, Fb_label)
+  cat("Forest_bin by geometry: visits switched forest to open", sum(Fb_label == 1 & tmsOcc_l$det.covs$Forest_bin == 0, na.rm = TRUE), "| open to forest", sum(Fb_label == 0 & tmsOcc_l$det.covs$Forest_bin == 1, na.rm = TRUE), "\n")
+}
+if (Forest_det_def == "fedge") {
+  tmsOcc_l$det.covs$Forest_interior <- to_visits(Is_forest & Dist_m < -Forest_det_depth_m, Fb_label)
+  tmsOcc_l$det.covs$Forest_edge <- to_visits(Is_forest & Dist_m >= -Forest_det_depth_m, Fb_label)
+  cat("Forest detection levels (visits): open", sum(Fb_label == 0, na.rm = TRUE), "| edge", sum(tmsOcc_l$det.covs$Forest_edge == 1, na.rm = TRUE), "| interior", sum(tmsOcc_l$det.covs$Forest_interior == 1, na.rm = TRUE), "\n")
+}
 
 ## Anchor species first, in the order given (y and range clipping are species-first)
 stopifnot(all(Anchor_species %in% dimnames(tmsOcc_l$y)[[1]]), !anyDuplicated(Anchor_species), length(Anchor_species) >= N_factors)
