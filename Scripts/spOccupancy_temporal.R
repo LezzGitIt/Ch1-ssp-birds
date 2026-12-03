@@ -14,11 +14,11 @@ filter <- dplyr::filter
 source("Scripts/spOcc_fns.R")
 
 # Configuration ----
-## Species set: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped), both on the land cover as corrected on 2026-11-27 (the fits to date used the earlier land cover: 98 and 278 species, 459 location-periods); both share the 457 surveyed location-periods and every covariate, and fit names carry the species count
+## Species set: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped; now 271 species), both on the land cover as corrected on 2026-11-27 (the fits to date used the earlier land cover: 98 and 278 species, 459 location-periods); both share the 457 surveyed location-periods and every covariate, and fit names carry the species count
 Species_set <- "97"
-## Stacked list the temporal list is built from (one row per location x year-group x season), with the scaling of its covariates
-msOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds", `275` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_275_lc2711.rds")[[Species_set]]
-tmsOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_lc2711.rds", `275` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_275_lc2711.rds")[[Species_set]]
+## Stacked list the temporal list is built from (one row per location x year-group x season), with the scaling of its covariates; inputs carry the wrangling repo's Unillanos distance fix (2026-12-02: 177 point-count records beyond 50 m had been labeled within 50 m), which removed 175 detections and, from the all-species set, 4 species with only such records (Ardea cocoi, Tachyphonus luctuosus, Touit stictopterus, Saltator coerulescens); the fits to 2026-12-02 used the lc2711 inputs (275 species in the all-species set)
+msOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_dat0212.rds", `275` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_271_dat0212.rds")[[Species_set]]
+tmsOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_dat0212.rds", `275` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_271_dat0212.rds")[[Species_set]]
 Scaling_path <- str_replace(msOcc_l_path, "\\.rds$", "_scaling.csv")
 ## Farm_diversity's landscape metrics (forest = % forest within 300 m, from the land cover matched to the survey year; survey ID to location code), the wrangling repo's site table (silvopasture type per location) and visit table (survey dates)
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
