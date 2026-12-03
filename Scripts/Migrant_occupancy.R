@@ -254,7 +254,8 @@ Ssp_sub <- tibble(Id_survey = as.character(Stacked_oc$Id_survey), Site = Stacked
   arrange(match(Site, Site_levels))
 stopifnot(identical(Ssp_sub$Site, Site_levels))
 oc$Habitat_split <- factor(case_when(oc$Habitat != "Ssp" ~ as.character(oc$Habitat), Ssp_sub$Habitat_sub == "Cerca viva" ~ "Live_fence", Ssp_sub$Habitat_sub == "Arboles dispersos" ~ "Dispersed_trees"), levels = c("Bosque", "Pastizales", "Live_fence", "Dispersed_trees"))
-stopifnot(!anyNA(oc$Habitat_split))
+# Silvopasture locations relabeled by the 2026-11-27 land-cover correction (now mosaic or pasture) no longer have a sub-type in the site table, so their split is NA; the existing split fits predate the correction, and a split fit on these data would fail on the NAs
+if (anyNA(oc$Habitat_split)) warning(sum(is.na(oc$Habitat_split)), " silvopasture locations have no live fence / dispersed trees sub-type in the corrected site table; refit the split models only after moving to the corrected land cover")
 
 # Single-species data, wintering season only ----
 Migrants_l <- readRDS(Migrants_path)
@@ -304,7 +305,7 @@ ss_l <- list(
   det.covs = map(det_covs, subset_sp),
   coords = tmsOcc_l$coords[Keep_site, ]
 )
-stopifnot(all(map_lgl(ss_l$det.covs, ~ identical(is.na(.x), is.na(ss_l$y)))), !anyNA(unlist(ss_l$occ.covs)))
+stopifnot(all(map_lgl(ss_l$det.covs, ~ identical(is.na(.x), is.na(ss_l$y)))), !anyNA(unlist(within(ss_l$occ.covs, rm(Habitat_split)))))
 ## Survey-period intercepts (one 0/1 matrix per period other than 2025-26), for the period variants
 Periods_kept <- Time_levels[Keep_time]
 Period_ref <- "25-26.Early"

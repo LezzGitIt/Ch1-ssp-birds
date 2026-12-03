@@ -1,5 +1,6 @@
 ---
 title: "Nearctic-Neotropical migrants in Meta's silvopastoral landscapes: single- and multi-species occupancy models"
+subtitle: "This report was prepared with the help of Claude Code"
 author: "Aaron Skinner"
 date: today
 format:
@@ -12,6 +13,9 @@ format:
         \usepackage{newunicodechar}
         \newunicodechar{≥}{\ensuremath{\geq}}
         \newunicodechar{≤}{\ensuremath{\leq}}
+        % The article class has no \subtitle: append it to the title, as pandoc's own template does
+        \usepackage{etoolbox}
+        \makeatletter\providecommand{\subtitle}[1]{\apptocmd{\@title}{\par {\large #1 \par}}{}{}}\makeatother
   docx:
     fig-dpi: 300
 execute:
@@ -223,9 +227,6 @@ comm_contrasts <- contrasts_of(comm_beta)
 striata_nc_contrasts <- contrasts_of(striata_nc$beta.samples)
 # The text's evidence wording for the contrasts with forest (community-level mean: moderate evidence that forest is used more; S. ruticilla: support for forest; S. striata: support for silvopasture) rests on these P(>0) bands, so stop if the results leave them
 stopifnot(between(mean(comm_contrasts[["Silvopasture vs forest"]] > 0), 0.05, 0.2), mean(ss_contrasts$Setophaga_ruticilla[["Silvopasture vs forest"]] > 0) <= 0.05, mean(ss_contrasts$Setophaga_striata[["Silvopasture vs forest"]] > 0) >= 0.95)
-## Largest change in a habitat contrast (posterior medians, logit scale) between the 15 October and 24 September multi-species fits, for S. striata and the community-level means
-max_shift <- \(a, b) max(abs(map_dbl(a, median) - map_dbl(b, median)))
-passage_shift <- c(striata = max_shift(ms_contrasts$Setophaga_striata, contrasts_of(species_beta(ms_oct15)$Setophaga_striata)), comm = max_shift(comm_contrasts, contrasts_of(as.matrix(ms_oct15$beta.comm.samples))))
 rm(ms_oct15)
 ## Convergence: largest Rhat of the single-species fits, community-level Rhat of the multi-species fit and its species coefficients above 1.1
 max_rhat_ss <- max(map_dbl(fits, \(m) max(unlist(m$rhat), na.rm = TRUE)))
@@ -300,7 +301,6 @@ pasture_occ <- map(set_names(species_ss), \(sp) list(ss = pred_occ(if (sp == "Se
 ## The six rarely detected migrants in the multi-species model: posterior median of each habitat coefficient (logit scale, forest as reference) minus the community-level mean
 rare_sp <- setdiff(Migrants, c(species_ss, "Catharus_ustulatus"))
 rare_dev <- \(term) map_dbl(set_names(rare_sp), \(sp) median(ms_fit$beta.samples[, paste0(term, "-", sp)]) - median(ms_fit$beta.comm.samples[, term]))
-rare_dev_pasture <- rare_dev("Habitat_frefPastizales")
 rare_dev_ssp <- rare_dev("Habitat_frefSsp")
 rare_top <- names(which.max(rare_dev_ssp))
 
@@ -377,6 +377,8 @@ striata_old <- readRDS(fit_path("Setophaga_striata", "oct15_team_day_period_free
 ## Multi-species variants: silvopasture's own slope with distance outside forest, and silvopasture split into live fence and dispersed trees; WAIC on the same data as the base model, against the base model without canopy
 ms_dist <- readRDS(fit_path("10_boreal_migrants", "oct15_team_day_fref_dist_free_ig11"))
 ms_split <- readRDS(fit_path("10_boreal_migrants", "oct15_team_day_fref_split_free_ig11"))
+# Locations of each silvopasture type in the split fit, counted from its own design matrix (the site table no longer gives a type for the locations relabeled by the 2026-11-27 land-cover correction)
+split_n <- map_int(c(Live_fence = "Habitat_splitLive_fence", Dispersed_trees = "Habitat_splitDispersed_trees"), \(col) sum(apply(ms_split$X[, , col] == 1, 1, any, na.rm = TRUE)))
 waic <- map_dbl(list(base = ms_fit_nc, dist = ms_dist, split = ms_split), \(m) spOccupancy::waicOcc(m, by.sp = FALSE)[["WAIC"]])
 rhat_comm <- \(m) max(unlist(m$rhat[c("beta.comm", "alpha.comm", "tau.sq.beta", "tau.sq.alpha")]), na.rm = TRUE)
 sp_draws <- \(m, term, sp) as.matrix(m$beta.samples)[, paste0(term, "-", sp)]
@@ -402,9 +404,27 @@ ss_plot <- function(curves, lp, var, x_lab, edge = FALSE) {
     geom_rug(data = filter(lp, !det), aes(x = .data[[var]], color = Habitat), sides = "b", alpha = 0.4, length = unit(0.05, "npc"), inherit.aes = FALSE) +
     facet_wrap(~ Species, nrow = 1) +
     scale_color_manual(values = hab_colors, aesthetics = c("color", "fill")) +
-    labs(x = x_lab, y = "Occupancy (use) probability") +
+    labs(x = x_lab, y = "Occupancy probability") +
     theme_bw() + theme(legend.position = "top", legend.box = "vertical", legend.margin = margin(0, 0, 0, 0), strip.text = element_text(face = "italic"))
 }
+
+## PhyloPic silhouettes for the single-species panels (all CC0; PhyloPic has none of these species, so a Setophaga image for S. striata, Myioborus miniatus (Sam Jones) for the redstart S. ruticilla and a Cardinalidae image for P. rubra), downloaded once to Derived so later renders work offline
+phylopic_uuids <- c(`Setophaga striata` = "facd378e-54ac-4307-8ba0-d3172ccdf464", `Setophaga ruticilla` = "264f526f-4e32-4536-97c6-901cd5866755", `Piranga rubra` = "0c05a5ab-9cb0-4d06-97cb-0f487a8bbc82")
+phylopic_dir <- "Derived/Figures/phylopic"
+# Typical body length (cm), so the silhouettes are drawn to relative size (widths proportional to length)
+body_length_cm <- c(`Setophaga striata` = 13, `Setophaga ruticilla` = 14, `Piranga rubra` = 17)
+dir.create(phylopic_dir, recursive = TRUE, showWarnings = FALSE)
+phylopic_png <- imap_chr(phylopic_uuids, \(uuid, sp) {
+  path <- file.path(phylopic_dir, paste0(uuid, ".png"))
+  if (!file.exists(path)) png::writePNG(rphylopic::get_phylopic(uuid, format = "raster", height = 256), path)
+  path
+})
+# One silhouette per facet, placed in panel (npc) units so it ignores the axis scales, with just giving the corner it is anchored by and the largest species max_width wide; setting each layer's data to its species confines it to that facet
+add_silhouettes <- \(p, x, y, just, max_width = 0.35) p + imap(phylopic_png, \(path, sp) {
+  layer <- annotation_custom(grid::rasterGrob(png::readPNG(path), x = unit(x, "npc"), y = unit(y, "npc"), width = unit(max_width * body_length_cm[[sp]] / max(body_length_cm), "npc"), just = just, gp = grid::gpar(alpha = 0.6)))
+  layer$data <- tibble(Species = sp)
+  layer
+})
 
 ## Scale of effect: one row of the ring comparison (species or "Community", radius or NA for the fit without canopy, chain length), formatted canopy coefficient (logit, per 10 percentage points of ring cover) and ΔWAIC
 ring <- read_csv(ring_csv, show_col_types = FALSE)
@@ -476,10 +496,10 @@ ring_cap <- paste0("Scale of effect of landscape canopy cover (ring around each 
 cond_text <- "in 2025-26 after arrival, other covariates at their means, spatial random effect at zero"
 # Distance reference wording for the captions
 dist_ref_text <- paste0("with pasture and silvopasture ", Ref_open_m, " m from the forest edge and forest at its median depth inside forest (", round(Ref_depth_m), " m)")
-comm_habitat_cap <- paste0("Community-level occupancy (use) of the ", length(Migrants), " migrants from the multi-species model (a) in each habitat and (b) along silvopasture cover within 300 m, averaged over the three habitats. Large points, bold line and band: within each posterior draw, the mean across species of each species' predicted occupancy (posterior median and 95% CrI); small points and faint lines: each species' posterior median. At the forest edge, ", cond_text, "; in (b) all habitats share one slope on the logit scale, and the curve spans the observed cover.")
-habitat_cap <- paste0("Predicted occupancy (use) in each habitat from the single-species models (posterior median and 95% CrI), ", dist_ref_text, ", ", cond_text, ".")
-ssp_cap <- paste0("Occupancy (use) against silvopasture cover within 300 m from the single-species models (posterior median and 95% CrI), ", dist_ref_text, ", ", cond_text, ". The model has no habitat-by-cover interaction: within each species all habitats share one slope on the logit scale, and the curves differ in shape on the probability scale only because the habitats start at different occupancy levels (curves flatten near 0 or 1), not because of an interaction. Ticks: point counts where that species was detected (top) or not (bottom), coloured by habitat.")
-context_cap <- paste0("Community-level occupancy (use) of the ", length(Migrants), " migrants in each habitat along (a) annual rainfall, from the multi-species model with a habitat-by-rainfall interaction, fit without pasture (whose few detections could not support pasture-specific slopes), and (b) distance to the forest edge (negative = inside forest) and (c) woody canopy cover within ", comm_radius / 1000, " km, from the additive multi-species model with pasture. Bold lines and bands: within each posterior draw, the mean across species of each species' predicted occupancy (posterior median and 95% CrI); faint lines: each species' posterior median. ", sub("^in", "In", cond_text), "; in (b), distance enters as a hinge, with one slope for distance outside forest (shared by pasture and silvopasture) and one for depth inside forest; in (b) and (c) all habitats share each slope on the logit scale. Each curve spans the values observed in that habitat.")
+comm_habitat_cap <- paste0("Community-level occupancy of the ", length(Migrants), " migrants from the multi-species model (a) in each habitat and (b) along silvopasture cover within 300 m, averaged over the three habitats. Large points, bold line and band: within each posterior draw, the mean across species of each species' predicted occupancy (posterior median and 95% CrI); small points and faint lines: each species' posterior median. At the forest edge, ", cond_text, "; in (b) all habitats share one slope on the logit scale, and the curve spans the observed cover.")
+habitat_cap <- paste0("Predicted occupancy in each habitat from the single-species models (posterior median and 95% CrI), ", dist_ref_text, ", ", cond_text, ".")
+ssp_cap <- paste0("Occupancy against silvopasture cover within 300 m from the single-species models (posterior median and 95% CrI), ", dist_ref_text, ", ", cond_text, ". The model has no habitat-by-cover interaction: within each species all habitats share one slope on the logit scale, and the curves differ in shape on the probability scale only because the habitats start at different occupancy levels (curves flatten near 0 or 1), not because of an interaction. Ticks: point counts where that species was detected (top) or not (bottom), coloured by habitat.")
+context_cap <- paste0("Community-level occupancy of the ", length(Migrants), " migrants in each habitat along (a) annual rainfall, from the multi-species model with a habitat-by-rainfall interaction, fit without pasture (whose few detections could not support pasture-specific slopes), and (b) distance to the forest edge (negative = inside forest) and (c) woody canopy cover within ", comm_radius / 1000, " km, from the additive multi-species model with pasture. Bold lines and bands: within each posterior draw, the mean across species of each species' predicted occupancy (posterior median and 95% CrI); faint lines: each species' posterior median. ", sub("^in", "In", cond_text), "; in (b), distance enters as a piecewise linear term, with one slope for distance outside forest (shared by pasture and silvopasture) and one for depth inside forest; in (b) and (c) all habitats share each slope on the logit scale. Each curve spans the values observed in that habitat.")
 ```
 
 ## Abstract
@@ -490,7 +510,7 @@ context_cap <- paste0("Community-level occupancy (use) of the ", length(Migrants
 
 **Methods:** Here we fit a multi-species occupancy model for the community of Nearctic-Neotropical migrants observed in the department of Meta, as well as single-species models for three species (*Setophaga striata, Setophaga ruticilla*, *Piranga rubra*), asking whether (1) silvopastural systems influence occupancy (relative pasture and forest fragments), (2) whether occupancy changes with rainfall, distance to the forest edge, or landscape forest cover, and (3) at what scale, if any, migrants respond to woody canopy cover in the surrounding landscape.
 
-**Results:** The community of Nearctic-Neotropical migrants used silvopasture more than pasture, and there was moderate evidence that it used forest more than silvopasture. Use was highest at the forest edge, declining both with distance into the open and with depth into forest, and there was moderate evidence that it rose with silvopasture cover within 300 m. Its response to annual rainfall did not clearly differ between silvopasture and forest. Results from the single-species models largely mirrored the multi-species model, which is not surprising given that these three species account for most detections, and nearly all the detections outside of forest: *S. ruticilla* also used silvopasture more than pasture, but used forest more than silvopasture, while *P. rubra*'s habitat contrasts were uncertain. *S. striata*, the most commonly detected migrant in our study, responded most strongly to silvopasture, using it more than both pasture and forest. It was also the only species with a clear landscape scale effect: its use declined with woody canopy cover within `r ring_km(striata_radius)`. For the community, canopy cover within `r ring_km(comm_radius)` improved model fit because species responded in opposite directions (e.g., *S. striata* negatively, *Catharus ustulatus* positively).
+**Results:** The community of Nearctic-Neotropical migrants used silvopasture more than pasture, and there was moderate evidence that it used forest more than silvopasture. Occupancy was highest at the forest edge, declining both with distance into the open and with depth into forest, and there was moderate evidence that it rose with silvopasture cover within 300 m. Its response to annual rainfall did not clearly differ between silvopasture and forest. Results from the single-species models largely mirrored the multi-species model, which is not surprising given that these three species account for most detections, and nearly all the detections outside of forest: *S. ruticilla* also used silvopasture more than pasture, but used forest more than silvopasture, while *P. rubra*'s habitat contrasts were uncertain. *S. striata*, the most commonly detected migrant in our study, responded most strongly to silvopasture, using it more than both pasture and forest. It was also the only species with a clear landscape scale effect: its occupancy declined with woody canopy cover within `r ring_km(striata_radius)`. For the community, canopy cover within `r ring_km(comm_radius)` improved model fit because species responded in opposite directions (e.g., *S. striata* negatively, *Catharus ustulatus* positively).
 
 **Conclusions:** Our findings suggest that the community of Nearctic-Neotropical migrants would benefit from converting pasture to silvopasture, although for the average migrant silvopasture does not replace forest. Our findings for *S. striata* coincide with those of Morales-Rozo et al. (2025), who found higher occupancy in agroforestry systems (shade-grown cacao, citrus, silvopasture) than in native forest, and lower occupancy with more forest at the landscape scale.
 
@@ -508,7 +528,9 @@ We fit a multi-season, multi-species spatial occupancy model (`spOccupancy::svcT
 
 Occupancy was modelled as a function of the predominant habitat within the 50-m point-count radius (forest as the reference level), annual rainfall, distance to the forest edge, silvopasture cover within 300 m, woody canopy cover within `r ring_km(comm_radius)` ([Scale of effect of landscape canopy cover](#sec-scale-methods)), and survey period (the two 2016-17 periods sharing one intercept). Detection was modelled as a function of whether the point was in forest, the start time of the count and its square, and the collector team, with a team-specific slope of log sampling day that lets each team's detection improve over its first days in the field.
 
-To allow for differences in migratory schedule among species, we also included two timing indicators, assigned by the mean survey date of each point count. Point counts before `r comm_arrival_end_date` were considered arrival surveys, and those before `r passage_end_date` were also coded as passage surveys, leaving point counts from `r comm_arrival_end_date` to `r season_end_date` (the stationary wintering period) as the reference. Passage surveys made up `r passage_lp[["Ssp"]]` of the `r comm_lp_by_habitat[["Ssp"]]` silvopasture point counts, `r passage_lp[["Bosque"]]` of the `r comm_lp_by_habitat[["Bosque"]]` forest and `r passage_lp[["Pastizales"]]` of the `r comm_lp_by_habitat[["Pastizales"]]` pasture point counts. The arrival coefficient therefore contrasts arrival with stationary wintering, and the passage coefficient accounts for any additional flux of migrants during passage. This allows the passage detections of early migrants (e.g., *C. ustulatus*, `r passage_detections[["Catharus_ustulatus"]]` of its `r detections[["Catharus_ustulatus"]]` detections) to be modelled fully while leaving the estimates for late migrants largely unchanged. For example, compared with the same model fit from `r passage_end_date`, no habitat contrast of *S. striata* (which was never detected during passage) moved by more than `r sprintf("%.2f", passage_shift[["striata"]])` on the logit scale, and no community-level mean contrast by more than `r sprintf("%.2f", passage_shift[["comm"]])`.
+To allow for differences in migratory schedule among species, we also included two timing indicators, assigned by the mean survey date of each point count. Point counts before `r comm_arrival_end_date` were considered arrival surveys, and those before `r passage_end_date` were also coded as passage surveys, leaving point counts from `r comm_arrival_end_date` to `r season_end_date` (the stationary wintering period) as the reference. Passage surveys made up `r passage_lp[["Ssp"]]` of the `r comm_lp_by_habitat[["Ssp"]]` silvopasture point counts, `r passage_lp[["Bosque"]]` of the `r comm_lp_by_habitat[["Bosque"]]` forest and `r passage_lp[["Pastizales"]]` of the `r comm_lp_by_habitat[["Pastizales"]]` pasture point counts. The arrival coefficient therefore contrasts arrival with stationary wintering, and the passage coefficient accounts for any additional flux of migrants during passage. This allows the passage detections of early migrants (e.g., *C. ustulatus*, `r passage_detections[["Catharus_ustulatus"]]` of its `r detections[["Catharus_ustulatus"]]` detections) to be modelled fully while leaving the estimates for late migrants largely unchanged.
+
+Wintering migrants may move among points between visits, particularly during the passage window. If they do, the assumption of closure is violated: occupancy then estimates the probability that a location was used during the survey period, and detection estimates availability times detectability (Rota et al. 2009). The first and last visits to a point count were a median of `r median(comm_lp_span)` days apart (maximum `r max(comm_lp_span)` days), which limits movement between visits, so closure may hold well enough to read the estimates as occupancy. We therefore refer to occupancy throughout, although "use" may be the more appropriate term.
 
 A single spatial factor captured residual spatial structure shared among species, modelled as a nearest-neighbour Gaussian process (5 neighbours) with an exponential correlation function and a uniform prior on the effective range between `r free_range_km[1]` and `r free_range_km[2]` km, the largest distance between locations. The estimated effective range was short but uncertain, with a long upper tail (posterior median `r sprintf("%.1f", median(eff_range_km))` km, mean `r sprintf("%.1f", mean(eff_range_km))` km, 95% CrI `r sprintf("%.1f", quantile(eff_range_km, 0.025))` to `r sprintf("%.1f", quantile(eff_range_km, 0.975))` km). We ran `r Mcmc_long$n.chains` chains of `r format(n_iter_long, big.mark = ",", scientific = FALSE)` iterations (`r format(Mcmc_long$n.burn, big.mark = ",", scientific = FALSE)` burn-in, thinned by `r Mcmc_long$n.thin`). The largest community-level Rhat was `r sprintf("%.2f", max_rhat_comm)`, for the among-species variance of a collector team's warm-up slope, and `r sprintf("%.2f", max_rhat_comm_occ)` among the occupancy terms; `r if (n_sp_rhat == 0) "no" else n_sp_rhat` species coefficients had Rhat above 1.1.
 
@@ -526,7 +548,7 @@ The models above are additive, so all habitats share one slope for each covariat
 
 ### Scale of effect of landscape canopy cover {#sec-scale-methods}
 
-To find the scale at which migrants respond to landscape tree cover, we added woody canopy cover (survey-year maps) in a ring around each point to the additive models, one fit per outer radius: the `r length(Ring_radii_m) - 1` radii of the 98-species scale-of-effect analysis (`r min(Ring_radii_m)` m to 10 km) and 20 km, since migrants may perceive the landscape at large scales. Rings exclude the inner 50 m so that they do not duplicate the point's own habitat, and each radius was standardised over the `r nrow(Stacked_oc)` surveyed point counts of the 98-species data. We compared each fit by WAIC with the same model without canopy.
+To find the scale at which migrants respond to landscape tree cover, we added woody canopy cover (survey-year maps) in a ring around each point to the additive models, one fit per outer radius: `r length(Ring_radii_m) - 1` radii from `r min(Ring_radii_m)` m to 10 km, plus 20 km, since migrants may perceive the landscape at large scales. Rings exclude the inner 50 m so that they do not duplicate the point's own habitat. We compared each fit by WAIC with the same model without canopy.
 
 ### Inference
 
@@ -551,7 +573,7 @@ p_habitat <- ggplot(comm_by_habitat, aes(Habitat, med, color = Habitat)) +
   geom_pointrange(aes(ymin = lcl, ymax = ucl), size = 0.5) +
   scale_color_manual(values = hab_colors, guide = "none") +
   scale_y_continuous(limits = c(0, 1)) +
-  labs(x = NULL, y = "Occupancy (use) probability", tag = "(a)") +
+  labs(x = NULL, y = "Occupancy probability", tag = "(a)") +
   theme_bw()
 p_cover <- ggplot(comm_ssp_curve, aes(x, med)) +
   geom_line(data = species_ssp_curve, aes(group = Species), linewidth = 0.3, alpha = 0.3) +
@@ -563,9 +585,9 @@ p_cover <- ggplot(comm_ssp_curve, aes(x, med)) +
 patchwork::wrap_plots(p_habitat, p_cover, nrow = 1)
 ```
 
-The average Nearctic-Neotropical migrant used silvopasture more than pasture (community-level mean contrast `r est(comm_contrasts[["Silvopasture vs pasture"]])`), with moderate evidence that it used forest more than silvopasture (silvopasture vs forest `r est(comm_contrasts[["Silvopasture vs forest"]], p_digits = 3)`; @fig-comm-habitat a), and there was moderate evidence that use rose with silvopasture cover within 300 m (community-level mean slope per SD of cover, `r round(ssp_scale$SD)` percentage points, `r est(comm_beta[, "ssp"])`; @fig-comm-habitat b). Six of the ten species had at most `r max(detections[rare_sp])` detections, and their pasture coefficients barely departed from the community-level mean (each within `r sprintf("%.1f", max(abs(rare_dev_pasture)))` on the logit scale), so the data say little about how these species use pasture. Their silvopasture coefficients varied more, from `r sprintf("%.1f", min(rare_dev_ssp))` to `r sprintf("%+.1f", max(rare_dev_ssp))` around the community-level mean. Of these six, *`r species_label(rare_top)`* leaned most toward silvopasture (silvopasture vs forest `r est(ms_contrasts[[rare_top]][["Silvopasture vs forest"]])`), though `r passage_detections[[rare_top]]` of its `r detections[[rare_top]]` detections came during passage.
+The average Nearctic-Neotropical migrant used silvopasture more than pasture (community-level mean contrast `r est(comm_contrasts[["Silvopasture vs pasture"]])`), with moderate evidence that it used forest more than silvopasture (silvopasture vs forest `r est(comm_contrasts[["Silvopasture vs forest"]], p_digits = 3)`; @fig-comm-habitat a), and there was moderate evidence that occupancy rose with silvopasture cover within 300 m (community-level mean slope per SD of cover, `r round(ssp_scale$SD)` percentage points, `r est(comm_beta[, "ssp"])`; @fig-comm-habitat b). Six of the ten species had at most `r max(detections[rare_sp])` detections, so their pasture coefficients barely departed from the community-level mean (but with high uncertainty). Their silvopasture coefficients varied more, from `r sprintf("%.1f", min(rare_dev_ssp))` to `r sprintf("%+.1f", max(rare_dev_ssp))` around the community-level mean. Of these six, *`r species_label(rare_top)`* leaned most toward silvopasture (silvopasture vs forest `r est(ms_contrasts[[rare_top]][["Silvopasture vs forest"]])`), though `r passage_detections[[rare_top]]` of its `r detections[[rare_top]]` detections came during passage.
 
-The single-species models largely agreed with the multi-species model (@fig-habitat). *S. striata* stood out from the community by using silvopasture more than both pasture (`r ss_c("Setophaga_striata", "Silvopasture vs pasture")`) and forest (`r ss_c("Setophaga_striata", "Silvopasture vs forest")`), in line with Morales-Rozo et al. (2025). *S. ruticilla* also used silvopasture more than pasture (`r ss_c("Setophaga_ruticilla", "Silvopasture vs pasture")`) but used forest more than silvopasture (`r ss_c("Setophaga_ruticilla", "Silvopasture vs forest")`). *P. rubra*'s habitat contrasts were uncertain due to low sample sizes. In the single-species models, use rose with silvopasture cover within 300 m for *P. rubra* (`r ss_b("Piranga_rubra", "ssp")`) and *S. striata* (`r ss_b("Setophaga_striata", "ssp")`), with moderate evidence for *S. ruticilla* (`r ss_b("Setophaga_ruticilla", "ssp")`) (@fig-ssp).
+The single-species models largely agreed with the multi-species model (@fig-habitat). *S. striata* stood out from the community by using silvopasture more than both pasture (`r ss_c("Setophaga_striata", "Silvopasture vs pasture")`) and forest (`r ss_c("Setophaga_striata", "Silvopasture vs forest")`), in line with Morales-Rozo et al. (2025). *S. ruticilla* also used silvopasture more than pasture (`r ss_c("Setophaga_ruticilla", "Silvopasture vs pasture")`) but used forest more than silvopasture (`r ss_c("Setophaga_ruticilla", "Silvopasture vs forest")`). *P. rubra*'s habitat contrasts were uncertain due to low sample sizes. In the single-species models, occupancy rose with silvopasture cover within 300 m for *P. rubra* (`r ss_b("Piranga_rubra", "ssp")`) and *S. striata* (`r ss_b("Setophaga_striata", "ssp")`), with moderate evidence for *S. ruticilla* (`r ss_b("Setophaga_ruticilla", "ssp")`) (@fig-ssp).
 
 ### Landscape context
 
@@ -580,13 +602,13 @@ ggplot(context_comm, aes(x, med, color = Habitat, fill = Habitat)) +
   geom_line(linewidth = 1.2) +
   facet_wrap(~ Panel, scales = "free_x", strip.position = "bottom", labeller = label_wrap_gen(22)) +
   scale_color_manual(values = hab_colors, aesthetics = c("color", "fill")) +
-  labs(x = NULL, y = "Occupancy (use) probability", color = NULL, fill = NULL) +
+  labs(x = NULL, y = "Occupancy probability", color = NULL, fill = NULL) +
   theme_bw() + theme(legend.position = "top", strip.placement = "outside", strip.background = element_blank())
 ```
 
-The average migrant's response to rainfall did not clearly differ between silvopasture and forest (@fig-context a): the community-level mean rainfall slope in silvopasture differed from that in forest by `r est(comm_rain[, "Habitat_frefSsp:Tot_prec"])` (logit scale, per SD of annual rainfall, `r round(prec_scale$SD)` mm). In the additive single-species models, habitat use rose with rainfall for all three species (P(\>0) = `r sprintf("%.2f", mean(ss_beta$Setophaga_striata[, "Tot_prec"] > 0))` for *S. striata*, `r sprintf("%.2f", mean(ss_beta$Setophaga_ruticilla[, "Tot_prec"] > 0))` for *S. ruticilla* and `r sprintf("%.2f", mean(ss_beta$Piranga_rubra[, "Tot_prec"] > 0))` for *P. rubra*).
+The average migrant's response to rainfall did not clearly differ between silvopasture and forest (@fig-context a): the community-level mean rainfall slope in silvopasture differed from that in forest by `r est(comm_rain[, "Habitat_frefSsp:Tot_prec"])` (logit scale, per SD of annual rainfall, `r round(prec_scale$SD)` mm). In the additive single-species models, occupancy rose with rainfall for all three species (P(\>0) = `r sprintf("%.2f", mean(ss_beta$Setophaga_striata[, "Tot_prec"] > 0))` for *S. striata*, `r sprintf("%.2f", mean(ss_beta$Setophaga_ruticilla[, "Tot_prec"] > 0))` for *S. ruticilla* and `r sprintf("%.2f", mean(ss_beta$Piranga_rubra[, "Tot_prec"] > 0))` for *P. rubra*).
 
-The average migrant's use was highest at the forest edge (@fig-context b), with support for a decline on both sides: the community-level mean slope per SD of distance (`r round(dist_sd_m)` m) was `r est(comm_beta[, "Dist_open"])` into the open (pasture and silvopasture) and `r est(comm_beta[, "Dist_inside"])` inside forest.
+The average migrant's occupancy was highest at the forest edge (@fig-context b), with support for a decline on both sides: the community-level mean slope per SD of distance (`r round(dist_sd_m)` m) was `r est(comm_beta[, "Dist_open"])` into the open (pasture and silvopasture) and `r est(comm_beta[, "Dist_inside"])` inside forest.
 
 ### Scale of effect of landscape canopy cover {#sec-scale}
 
@@ -613,29 +635,17 @@ ring %>%
   theme_bw() + theme(legend.position = "top")
 ```
 
-For the community, WAIC improved most at `r ring_km(ring_best("Community")$Radius_m)` (ΔWAIC `r ring_dw("Community", comm_radius)`), with 2 and 5 km close behind. Use changed little with canopy cover for the average migrant (community-level mean `r est(ms_ring_sp_comm)` per 10 percentage points; @fig-context c), but the among-species SD of the canopy coefficient was large (`r ci(ms_ring_tau_sd)`), suggesting that species respond to landscape forest cover in different directions rather than in a shared way. For example, *S. striata* (`r est(ms_ring_sp$Setophaga_striata)`) and *C. ustulatus* (`r est(ms_ring_sp$Catharus_ustulatus)`) responded in opposite directions, and the six rarely detected species leaned negative with wide intervals.
+For the community, WAIC improved most at `r ring_km(ring_best("Community")$Radius_m)` (ΔWAIC `r ring_dw("Community", comm_radius)`), with 2 and 5 km close behind. Occupancy changed little with canopy cover for the average migrant (community-level mean `r est(ms_ring_sp_comm)` per 10 percentage points; @fig-context c), but the among-species SD of the canopy coefficient was large (`r ci(ms_ring_tau_sd)`), suggesting that species respond to landscape forest cover in different directions rather than in a shared way. For example, *S. striata* (`r est(ms_ring_sp$Setophaga_striata)`) and *C. ustulatus* (`r est(ms_ring_sp$Catharus_ustulatus)`) responded in opposite directions, and the six rarely detected species leaned negative with wide intervals.
 
-Among the single-species models, only *S. striata* showed a clear scale of effect (@fig-ring): WAIC fell smoothly from 1 km to a minimum at `r ring_km(ring_best("Setophaga_striata")$Radius_m)` (ΔWAIC `r ring_dw("Setophaga_striata", striata_radius)`) and rose again beyond 7.5 km. In its base model (full-length chains), use declined with canopy cover within `r ring_km(striata_radius)` (`r est(striata_canopy)` per 10 percentage points; ΔWAIC `r sprintf("%.1f", striata_dwaic)` against the same model without canopy), consistent with the negative relationship with forest cover within 1 km found by Morales-Rozo et al. (2025). For *S. ruticilla*, no radius up to 10 km changed WAIC by more than `r sprintf("%.0f", max(abs(filter(ring, Species == "Setophaga_ruticilla", Chains == "short", Radius_m <= 10000)$dWAIC)))`, and only the 20 km ring improved it (ΔWAIC `r ring_dw("Setophaga_ruticilla", 20000)`, canopy `r ring_est(ring_row("Setophaga_ruticilla", 20000))`). This may reflect a true but weak response at broad scales, but the overlap among rings of 20 km or more leaves too little contrast to test such scales in this dataset. *P. rubra*'s profile was flat within run-to-run MCMC noise (ΔWAIC `r sprintf("%.1f", min(filter(ring, Species == "Piranga_rubra", Chains == "short")$dWAIC))` at best), with positive but unclear coefficients.
+Among the single-species models, only *S. striata* showed a clear scale of effect (@fig-ring): WAIC fell smoothly from 1 km to a minimum at `r ring_km(ring_best("Setophaga_striata")$Radius_m)` (ΔWAIC `r ring_dw("Setophaga_striata", striata_radius)`) and rose again beyond 7.5 km. In its base model (full-length chains), occupancy declined with canopy cover within `r ring_km(striata_radius)` (`r est(striata_canopy)` per 10 percentage points; ΔWAIC `r sprintf("%.1f", striata_dwaic)` against the same model without canopy), consistent with the negative relationship with forest cover within 1 km found by Morales-Rozo et al. (2025). For *S. ruticilla*, no radius up to 10 km changed WAIC by more than `r sprintf("%.0f", max(abs(filter(ring, Species == "Setophaga_ruticilla", Chains == "short", Radius_m <= 10000)$dWAIC)))`, and only the 20 km ring improved it (ΔWAIC `r ring_dw("Setophaga_ruticilla", 20000)`, canopy `r ring_est(ring_row("Setophaga_ruticilla", 20000))`). This may reflect a true but weak response at broad scales, but the overlap among rings of 20 km or more leaves too little contrast to test such scales in this dataset. *P. rubra*'s profile was flat within run-to-run MCMC noise (ΔWAIC `r sprintf("%.1f", min(filter(ring, Species == "Piranga_rubra", Chains == "short")$dWAIC))` at best), with positive but unclear coefficients.
 
 ### Nearctic-Neotropical migrants outside Meta
 
 Extending the models to other regions would add few detections outside forest. Within the same season window, the other ecoregions have `r out_effort[["Ssp"]]` silvopasture and `r out_effort[["Pastizales"]]` pasture visits, against `r out_effort[["Bosque"]]` in forest, and `r out_forest[["forest"]]` of the `r out_forest[["all"]]` visits with a Nearctic-Neotropical migrant outside Meta were in forest (@tbl-outside; survey effort in @tbl-effort). The main gains would be *Setophaga fusca*, an Andean winterer detected mostly in Eje Cafetero forest; *Setophaga petechia*, detected in both forest and silvopasture; and more forest data for *P. rubra* and *C. ustulatus*.
 
-## Next steps
-
-- Check the season window against eBird arrival and departure dates in Meta.
-- Test closure: does detection on a visit depend on the days since the previous visit to the same point count?
-- Season-specific rainfall from CHIRPS (Climate Hazards Group InfraRed Precipitation with Station data; free, daily to monthly, about 5 km resolution) to test whether *S. striata* shifts habitat in drier years.
-
 ```{r}
 #| child: !expr if (show_sensitivity) "_Migrant_report_sensitivity.qmd"
 ```
-
-{{< pagebreak >}}
-
-## Collaborator questions
-
-**Occupancy or use?** Wintering migrants may move among points between visits. If they do, closure is violated: occupancy then estimates the probability that a location was *used* during the survey period, and detection estimates availability times detectability (Rota et al. 2009). The first and last visits to a point count were a median of `r median(comm_lp_span)` days apart (maximum `r max(comm_lp_span)` days), which limits movement between visits, so closure may hold well enough to read the estimates as occupancy. I currently call them occupancy (use); should we instead treat them as occupancy proper, or keep the more cautious reading?
 
 ## Supplementary figures and tables
 
@@ -643,19 +653,22 @@ Extending the models to other regions would add few detections outside forest. W
 #| label: fig-habitat
 #| fig-cap: !expr habitat_cap
 #| fig-height: 3.2
-ggplot(occ_by_habitat, aes(Habitat, med, color = Habitat)) +
+p_ss_habitat <- ggplot(occ_by_habitat, aes(Habitat, med, color = Habitat)) +
   geom_pointrange(aes(ymin = lcl, ymax = ucl)) +
   facet_wrap(~ Species, nrow = 1) +
   scale_color_manual(values = hab_colors, guide = "none") +
-  labs(x = NULL, y = "Occupancy (use) probability") +
+  labs(x = NULL, y = "Occupancy probability") +
   theme_bw() + theme(strip.text = element_text(face = "italic"), axis.text.x = element_text(angle = 30, hjust = 1))
+# Top left, above the pasture intervals
+add_silhouettes(p_ss_habitat, x = 0.03, y = 0.97, just = c("left", "top"))
 ```
 
 ```{r}
 #| label: fig-ssp
 #| fig-cap: !expr ssp_cap
 #| fig-height: 3.6
-ss_plot(ssp_tbl, lp_ss, "ssp", "Silvopasture cover within 300 m (%)")
+# Bottom right, clear of the curves and above the rug
+add_silhouettes(ss_plot(ssp_tbl, lp_ss, "ssp", "Silvopasture cover within 300 m (%)"), x = 0.97, y = 0.08, just = c("right", "bottom"))
 ```
 
 ```{r}
