@@ -13,10 +13,10 @@ source("Scripts/spOcc_fns.R")
 # Configuration -----------------------------------------------------------
 ## Which fits to plot, one data list per run, because the observed ranges and the scaling come from the stacked list the fits were built from: "lc2711" = the fits on the land cover as corrected on 2026-11-27 (Lc2711_specs below); "hab_fix" = the 98-species fits on the earlier land cover (plot_specs below, plus the distance and multi-panel figures)
 Run_set <- "lc2711"
-## Species set of the "lc2711" fits: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped)
-Species_set <- "275"
+## Species set of the "lc2711" fits: "97" (species detected on at least 19 visits) or "271" (all species, range-clipped); its inputs and fit names come from current_fits (spOcc_fns.R)
+Species_set <- "271"
 # Stacked list the multi-season fits were built from (spOccupancy_temporal.R)
-msOcc_l_path <- c(lc2711 = paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_lc2711.rds"), hab_fix = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds")[[Run_set]]
+msOcc_l_path <- c(lc2711 = paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_", current_fits[[Species_set]]$data_tag, ".rds"), hab_fix = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds")[[Run_set]]
 # Landscape-metrics table (forest cover within 300 m; survey ID to location code) and the wrangling repo's site table (silvopasture type per location), for Forest_300 and Habitat_split
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
@@ -47,7 +47,7 @@ plot_specs <- tribble(
 )
 ## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts and the silvopasture canopy within 300 m (additive: one curve, averaged over habitats), the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
 ## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
-Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits")
+Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time"))
 Lc2711_models <- c("base", "conversion")
 Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag)) else character(0)
 # Figure tags carry the species count, so the two species sets' figures sit side by side
@@ -55,11 +55,11 @@ Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time
 Lc2711_specs <- tribble(
   ~fit,          ~focal_cont,   ~focal_cat,
   "base",        NA,            "Habitat_split",
-  "base",        "Ssp_cw",      NA,
+  "base",        current_fits[[Species_set]]$ssp_cov, NA,
   "time",        "Year_cont",   "Habitat_split",
   "conversion",  NA,            "Habitat_split",
   "conversion",  "Cover_h1500", "Habitat_split",
-  "conversion",  "Ssp_cw",      "Habitat_split",
+  "conversion",  current_fits[[Species_set]]$ssp_cov, "Habitat_split",
   "conversion",  "Tot_prec",    "Habitat_split"
 ) %>%
   filter(fit %in% Lc2711_models) %>%

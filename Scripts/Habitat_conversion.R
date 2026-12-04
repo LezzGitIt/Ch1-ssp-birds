@@ -16,13 +16,13 @@ ggplot2::theme_set(cowplot::theme_cowplot())
 source("Scripts/spOcc_fns.R")
 
 # Configuration -----------------------------------------------------------
-## Species set: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped)
-Species_set <- "275"
+## Species set: "97" (species detected on at least 19 visits) or "271" (all species, range-clipped); its inputs and fit name come from current_fits (spOcc_fns.R)
+Species_set <- "271"
 ## Fit driving the scenarios: the split habitat-conversion model (corrected land cover of 2026-11-27, canopy-weighted silvopasture within 300 m), found by species set and fit tag
-Occ_mod_path <- find_fit(Species_set, "full1500_f300_cw_split_f2_inits")
+Occ_mod_path <- find_fit(Species_set, paste0("full1500_f300_cw_split_f2_inits", current_fits[[Species_set]]$fit_suffix))
 # Stacked list the multi-season list was built from (one row per surveyed location-period, with the survey ID that links to the landscape metrics) and the multi-season list, for the location and period order of the fit's arrays (which carry no names)
-msOcc_l_path <- paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_lc2711.rds")
-tmsOcc_l_path <- paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Species_set, "_lc2711.rds")
+msOcc_l_path <- paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_", current_fits[[Species_set]]$data_tag, ".rds")
+tmsOcc_l_path <- paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Species_set, "_", current_fits[[Species_set]]$data_tag, ".rds")
 # Land cover within 300 m of each point (percent forest, intensive pasture, silvopasture, other) per visit, also used with the point table for the silvopasture type of each silvopasture location (as in the fit)
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
@@ -387,7 +387,7 @@ print(Before_after_plot)
 ## Species: change in occupancy at the converted points of the point-count-circle scenarios, pasture-to-type scenarios beside type-to-pasture ones, ordered by the pasture-to-dispersed-trees change
 Sp_df <- filter(Species, Scenario %in% Disc_scenarios) %>%
   mutate(Type = if_else(Scenario %in% c("disc_pasture_to_lf", "disc_lf_to_pasture"), "Live fence", "Dispersed trees"), Direction = factor(if_else(str_detect(Scenario, "^disc_pasture"), "Pasture to silvopasture type", "Silvopasture type to pasture"), levels = c("Pasture to silvopasture type", "Silvopasture type to pasture")), Species = str_replace(Species, "_", " "))
-## Drawn for the 97-species set only: at 275 species one row per species is unreadable (the species table still holds every species)
+## Drawn for the 97-species set only: at 271 species one row per species is unreadable (the species table still holds every species)
 if (Species_set == "97") {
   Sp_order <- filter(Sp_df, Scenario == "disc_pasture_to_dt") %>% arrange(dPsi_median) %>% pull(Species)
   Species_plot <- ggplot(mutate(Sp_df, Species = factor(Species, levels = Sp_order)), aes(x = dPsi_median, y = Species, color = Type)) +

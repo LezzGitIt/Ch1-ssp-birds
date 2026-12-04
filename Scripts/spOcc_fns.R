@@ -223,6 +223,11 @@ summarize_fit <- function(fit, save_path = NULL, gof = FALSE, gof_draws = 200, g
 }
 
 ## Fit lookup
+# Current fits of each species set, read by the downstream scripts: the input tag of the stacked and multi-season lists, the suffix spOccupancy_temporal.R adds to the fit names, and the silvopasture cover term in the formulas. 97: the fits on the land cover as corrected on 2026-11-27; 271: the inputs with the Unillanos distance fix, the ring silvopasture cover and the inverse-gamma(1, 0.1) variance priors. Update a set's entry when it is refit
+current_fits <- list(
+  `97` = list(data_tag = "lc2711", fit_suffix = "", ssp_cov = "Ssp_cw"),
+  `271` = list(data_tag = "dat0212", fit_suffix = "_ring_pr", ssp_cov = "Ssp_cw_ring")
+)
 # Path of the one saved fit named Occ_mod_<n_species>spp_<fit_tag>_<date>.rds in fit_dir, so a script can name a fit by species set and model without knowing the date it was fitted on (e.g. a fit made on another machine); stops if there is none or more than one, rather than picking the newest
 find_fit <- function(n_species, fit_tag, fit_dir = "Derived/Rdata/Model_output/Temporal") {
   fits <- list.files(fit_dir, pattern = paste0("^Occ_mod_", n_species, "spp_", fit_tag, "_\\d{4}-\\d{2}-\\d{2}\\.rds$"), full.names = TRUE)

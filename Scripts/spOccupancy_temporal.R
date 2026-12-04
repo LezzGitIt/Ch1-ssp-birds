@@ -14,11 +14,11 @@ filter <- dplyr::filter
 source("Scripts/spOcc_fns.R")
 
 # Configuration ----
-## Species set: "97" (species detected on at least 19 visits) or "275" (all species, range-clipped; now 271 species), both on the land cover as corrected on 2026-11-27 (the fits to date used the earlier land cover: 98 and 278 species, 459 location-periods); both share the 457 surveyed location-periods and every covariate, and fit names carry the species count
-Species_set <- "97"
+## Species set: "97" (species detected on at least 19 visits) or "271" (all species, range-clipped), both on the land cover as corrected on 2026-11-27 with the Unillanos distance fix (earlier fits: 275 species on the corrected land cover, 98 and 278 species on the earlier land cover with 459 location-periods); both share the 457 surveyed location-periods and every covariate, and fit names carry the species count
+Species_set <- "271"
 ## Stacked list the temporal list is built from (one row per location x year-group x season), with the scaling of its covariates; inputs carry the wrangling repo's Unillanos distance fix (2026-12-02: 177 point-count records beyond 50 m had been labeled within 50 m), which removed 175 detections and, from the all-species set, 4 species with only such records (Ardea cocoi, Tachyphonus luctuosus, Touit stictopterus, Saltator coerulescens); the fits to 2026-12-02 used the lc2711 inputs (275 species in the all-species set)
-msOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_dat0212.rds", `275` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_271_dat0212.rds")[[Species_set]]
-tmsOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_dat0212.rds", `275` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_271_dat0212.rds")[[Species_set]]
+msOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_dat0212.rds", `271` = "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_271_dat0212.rds")[[Species_set]]
+tmsOcc_l_path <- c(`97` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_97_dat0212.rds", `271` = "Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_271_dat0212.rds")[[Species_set]]
 Scaling_path <- str_replace(msOcc_l_path, "\\.rds$", "_scaling.csv")
 ## Farm_diversity's landscape metrics (forest = % forest within 300 m, from the land cover matched to the survey year; survey ID to location code), the wrangling repo's site table (silvopasture type per location) and visit table (survey dates)
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
@@ -45,7 +45,7 @@ Start_delay_min <- 0
 run_sections <- if (interactive()) Rstudio_sections else commandArgs(trailingOnly = TRUE)
 
 ## Silvopasture cover term: Ssp_cw (canopy-weighted silvopasture in the whole 300 m disc; the fits to 2026-11-27) or Ssp_cw_ring (the same in the ring from 50 to 300 m, without the point's own disc, so the term describes only the land cover around the point count; user, 2026-11-28: deferred to the next big run of fits, especially the interaction models); ring fits' names gain _ring
-Ssp_cov <- "Ssp_cw"
+Ssp_cov <- "Ssp_cw_ring"
 ## Formulas, one per model; the habitat contrasts and their interactions are the inferential targets, time is a control
 ## Habitat-conversion models (moved from the scale-of-effect script, 2026-11-24; their 98-species fits are in Model_output/Temporal/Scale_of_effect/, named soe_<model>): time enters as Year_cont, the mean survey date read as a long-term trend, and landscape canopy cover and woody canopy height as the 1.5 km ring terms
 ## Model for the habitat-conversion predictions ('full1500', user 2026-11-21): every habitat interaction whose community-level CrI excluded 0 when fitted alone, together in one model: habitat by 1.5 km ring cover (ctx1500), habitat by silvopasture cover within 300 m (Multi_spp_100 row 111) and habitat by rainfall (row 107: silvopasture 0.29 (-0.01, 0.58), P(>0) 0.96; kept although its CrI touches 0, user 2026-11-21). Dropped as unsupported: silvopasture's distance-to-edge slope (row 108: 0.08 (-0.19, 0.36))
@@ -71,8 +71,8 @@ Forest_det_arg <- str_subset(run_sections, "^(fbin|fedge)[0-9]+$")
 stopifnot(length(Forest_det_arg) <= 1)
 Forest_det_def <- if (length(Forest_det_arg)) str_extract(Forest_det_arg, "^[a-z]+") else "label"
 Forest_det_depth_m <- if (length(Forest_det_arg)) as.numeric(str_extract(Forest_det_arg, "[0-9]+$")) else NA
-## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _fbin<depth> or _fedge<depth> for the forest detection terms and _short for the shorter chains
-fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Chain_length == "short") "_short")
+## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _fbin<depth> or _fedge<depth> for the forest detection terms, _pr for the inverse-gamma(1, 0.1) variance priors and _short for the shorter chains
+fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Variance_prior == "ig1") "_pr", if (Chain_length == "short") "_short")
 det.formula <- if (Forest_det_def == "fedge") {
   ~ Forest_edge + Forest_interior + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
 } else {
@@ -86,7 +86,9 @@ mcmc_long <- list(n.batch = 2400, n.burn = 30000, n.thin = 75, n.chains = 3)
 mcmc_short <- list(n.batch = 960, n.burn = 12000, n.thin = 30, n.chains = 3)
 Chain_length <- "long"
 n.neighbors <- 5
-priors <- list(phi.unif = list(3 / 25e3, 3 / 23e3)) # effective spatial range 23-25 km
+## Priors: spOccupancy's defaults except the spatial range (effective range 23-25 km) and, with Variance_prior "ig1", inverse-gamma(1, 0.1) on every among-species variance (occupancy and detection) and the collector-team random-effect variance (user, 2026-12-03): the default inverse-gamma(0.1, 0.1) puts two thirds of its mass on among-species SDs above 3 on the logit scale; "default" keeps inverse-gamma(0.1, 0.1) (every fit to 2026-12-03); the community-level means keep the default Normal(0, variance 2.72); ig1 fits' names gain _pr
+Variance_prior <- "ig1"
+priors <- c(list(phi.unif = list(3 / 25e3, 3 / 23e3)), if (Variance_prior == "ig1") list(tau.sq.beta.ig = list(1, 0.1), tau.sq.alpha.ig = list(1, 0.1), sigma.sq.p.ig = list(1, 0.1)))
 ar1 <- FALSE
 ## Spatial factors: 2 for the 98 species (with 3, factor 2 emptied even when started informative; Multi_spp_100 row 110); 2 for the 278 species (Meta_gradient rows 79-82, 2026-11-26): once mirror-image chains are sign-aligned both factors are informative and converged, and the 3- and 4-factor fits carry the same second axis rotated across their extra factors, with no informative third axis
 N_factors <- 2
@@ -95,8 +97,8 @@ Anchor_species <- c("Tyrannus_melancholicus", "Manacus_manacus", "Sturnella_magn
 ## Loadings starting values: "earlier_fit" starts factors 1-2 at an earlier fit's posterior-mean loadings, species that fit lacked and factors beyond 2 at 0; "zero" is spOccupancy's default (all free loadings at 0). spOccupancy uses the same loadings start in every chain, so from "zero" each chain's early path decides the sign of a factor whose anchor loads weakly, and chains can settle in mirror-image modes (the 278-species factor screen, where both anchors load weakly); starting every chain at sign-aligned loadings keeps them in one mode
 ## 98 species: the 2-factor signed-distance fit (row 90), where factor 2 was informative, because 2-factor runs started at 0 often collapsed it (Jeff Doser's remedy for loadings that won't converge). 278 species: the 2-factor add_split short fit with its chains sign-aligned to the majority mode (Meta_gradient row 82), written on the laptop from the loadings extracted on the remote (2026-11-26), so it has no source fit here
 Lambda_start <- "earlier_fit"
-Lambda_source_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_prec_nofarm_long_f2_2026-11-05.rds", `275` = NA)[[Species_set]]
-Lambda_inits_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_prec_nofarm_long_f2.rds", `275` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_278spp_add_split_f2_aligned.rds")[[Species_set]]
+Lambda_source_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_prec_nofarm_long_f2_2026-11-05.rds", `271` = NA)[[Species_set]]
+Lambda_inits_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_prec_nofarm_long_f2.rds", `271` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_278spp_add_split_f2_aligned.rds")[[Species_set]]
 ## Settings passed to fit_temporal() (spOcc_fns.R); every fit is seeded so a rerun reproduces its draws exactly
 fit_settings <- list(det.formula = det.formula, priors = priors, n.neighbors = n.neighbors, n.factors = N_factors, batch.length = batch.length, ar1 = ar1, mcmc = if (Chain_length == "short") mcmc_short else mcmc_long, out_dir = "Derived/Rdata/Model_output/Temporal", seed = 20261107)
 
