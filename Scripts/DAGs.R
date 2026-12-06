@@ -148,6 +148,58 @@ ci_tests_plot <- ggplot(ci_tests, aes(x = Estimate, y = fct_reorder(Claim, abs(E
 ggsave("Figures/DAGs/dag_complex_local_tests.png", ci_tests_plot, width = 9, height = 0.3 * nrow(ci_tests) + 1.5, bg = "white")
 print(ci_tests_plot)
 
+# >Rivers -----------------------------------------------------------------
+### The complex DAG plus rivers, for the silvopasture estimand (ssp_300m -> Biodiversity); the forest-only models of the Fd-pd repo condition on lc_50m by fitting to forest points only (user, 2026-12-04)
+# River: a river or stream at the point. Riparian: the site table's riparian forest label (the models' Riparian covariate), which measures River imperfectly and exists only at forest points; programs also differed in where they placed forest points and how they applied the label (Unillanos labeled 9 of its 10 forest locations riparian; Gaica distancia recorded no forest type, so its 5 riparian forest locations of 31 come from a later Google Earth review). Stream_buffer: streams elsewhere in the 300 m buffer, not at the point
+# A river at the point keeps the point forested (gallery forest), and rivers shape forest and silvopasture cover in the buffer (riparian forest points: mean canopy-weighted silvopasture in the 50-300 m ring 6.3% vs 5.0% at other forest points; +2.7 percentage points within the 7 farms that have both types)
+river_arrows <- "River -> lc_50m; River -> forest_300m; River -> ssp_300m; River -> Habitat_structure; River -> Biodiversity; River -> Riparian; lc_50m -> Riparian; Sampling -> Riparian; Stream_buffer -> forest_300m; Stream_buffer -> ssp_300m"
+complex_arrows <- dagitty::edges(dag_complex) %>% mutate(arrow = paste(v, "->", w)) %>% pull(arrow)
+river_dag <- function(extra_arrows = NULL, latent = c("Buffer_300m", "Habitat_structure", "Stream_buffer")) {
+  dag <- dagitty(paste0("dag{", paste(c(complex_arrows, river_arrows, extra_arrows), collapse = "; "), "}"))
+  exposures(dag) <- "ssp_300m"
+  outcomes(dag) <- "Biodiversity"
+  latents(dag) <- latent
+  dag
+}
+# Covariates of the Fd-pd forest-only model, all species at forest points (Dist_forest stands for its edge and depth terms, Unknown for the spatial random effect)
+forest_model_set <- c("lc_50m", "Dist_forest", "forest_300m", "Landscape_forest", "Climate", "Time", "Riparian", "Unknown")
+dag_river_scenarios <- list(
+  "Riparian measures River without error, buffer streams act only through land cover" = river_dag(),
+  "Riparian measures River without error, buffer streams also affect occupancy" = river_dag("Stream_buffer -> Biodiversity"),
+  "Riparian an imperfect measure of River (River latent)" = river_dag(latent = c("Buffer_300m", "Habitat_structure", "Stream_buffer", "River"))
+)
+# With River observed, its adjustment stands for adjusting for the Riparian label
+river_checks <- imap(dag_river_scenarios, \(dag, scenario) tibble(Scenario = scenario, Identified = length(adjustmentSets(dag, type = "minimal")) > 0, Forest_model_valid = isAdjustmentSet(dag, if (scenario == names(dag_river_scenarios)[3]) forest_model_set else c(forest_model_set, "River")))) %>% list_rbind()
+print(river_checks)
+adjustmentSets(dag_river_scenarios[[1]], type = "minimal")
+
+## Plot a simplified version: the river nodes, the exposure, the outcome and the land-cover nodes they connect to, with the arrows among them taken from the full DAG (the other confounders are omitted from the plot only)
+focus_coords <- tribble(
+  ~name, ~x, ~y,
+  "ssp_300m", 0, 1,
+  "Biodiversity", 5, 1,
+  "River", 1.5, 3,
+  "Riparian", 3, 4.2,
+  "Sampling", 5, 4.2,
+  "lc_50m", 4, 2.6,
+  "forest_300m", 2.5, -0.5,
+  "Buffer_300m", 0, -1.5,
+  "Stream_buffer", 3.5, -1.8
+)
+focus_arrows <- dagitty::edges(dag_river_scenarios[[1]]) %>% filter(v %in% focus_coords$name, w %in% focus_coords$name) %>% mutate(arrow = paste(v, "->", w)) %>% pull(arrow)
+dag_river_simple <- dagitty(paste0("dag{", paste(focus_arrows, collapse = "; "), "}"))
+exposures(dag_river_simple) <- "ssp_300m"
+outcomes(dag_river_simple) <- "Biodiversity"
+# River drawn as unobserved: the Riparian label is its imperfect measurement
+latents(dag_river_simple) <- intersect(latents(dag_river_scenarios[[3]]), focus_coords$name)
+coordinates(dag_river_simple) <- list(x = deframe(select(focus_coords, name, x)), y = deframe(select(focus_coords, name, y)))
+dag_river_plot <- tidy_dagitty(dag_river_simple) %>%
+  ggdag_status(text_col = "black", text = TRUE, edge_type = "link", node_size = 22, text_size = 3, stylized = TRUE) +
+  theme_dag() +
+  guides(fill = "none", color = "none")
+ggsave("Figures/DAGs/dag_river_simple.png", dag_river_plot, width = 8, height = 6, bg = "white")
+print(dag_river_plot)
+
 
 # >No ssp_300m ----------------------------------------------------------
 # Unclear whether we really have the data to include silvopasture in the matrix, so this DAG just focuses on the local landcover within 50m  
