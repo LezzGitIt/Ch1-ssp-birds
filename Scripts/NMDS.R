@@ -4,7 +4,7 @@
 # User toggles ------------------------------------------------------------
 # Species set ("97" = species detected on at least 19 visits, "271" = all species, range-clipped) and the fit to ordinate (spOccupancy_temporal.R's fit tag), on the land cover as corrected on 2026-11-27
 Species_set <- "271"
-Fit_tag <- "add_split_f2_inits"
+Fit_tag <- "add_split_year_f2_inits"  # 271: the habitat-by-time fit (no 271 base fit yet); its z draws give nearly the same communities as the base model's
 K <- 50       # number of posterior draws to ordinate
 # Community state ordinated: "z" = the latent occupancy states (presence/absence per draw, imputing undetected presences), "psi" = the occupancy probabilities (smooth, so they can be compared with the habitat-conversion scenario ordination, which needs psi because z cannot respond to a counterfactual); "psi" adds '_psi' to every cache, table and figure name
 community_state <- "z"
@@ -40,6 +40,10 @@ if(nmds_k == 3){
 }
 
 
+# Environmental gradients the talk slides draw on the 97-species NMDS (forest within 300 m along NMDS1, rainfall and canopy height within 1.5 km along NMDS2), with the sign of each one's Spearman correlation with its axis in that figure; every run prints the correlations and warns if a sign or axis no longer matches, as the slides' hand-drawn gradient arrows would then be wrong
+gradient_axes <- c(Forest_300 = "NMDS1", Tot_prec = "NMDS2", Height_h1500 = "NMDS2")
+gradient_signs_97 <- c(Forest_300 = 1, Tot_prec = 1, Height_h1500 = 1)
+
 # Habitat grouping: "Habitat" (pasture / silvopasture / forest) or "Habitat_split" (silvopasture split into live fence and dispersed trees, for fits with that term), one ellipse per group
 habitat_var <- "Habitat_split"
 # Habitat palette, gold / violet / green, chosen 2026-11-07 because blue and green looked too similar; validated with the dataviz skill (all-pairs colour-blind separation 16, normal vision 30); the split shows the two silvopasture types as a light (live fence) and a dark (dispersed trees) shade of the silvopasture purple
@@ -69,68 +73,13 @@ library(magick)
 source("Scripts/spOcc_fns.R")
 
 # Load data -----------------------------------------------------------------
-# Fitted model and the data list it was fitted to (stacked msOcc_l_* or multi-season tmsOcc_l_*); model_tag names the cache, so a different model never reads another model's ordinations
+# model_tag names the cache, so a different model never reads another model's ordinations; once the cache holds the ordinations together with the species names, each site's habitat and each species' presence counts, everything below runs from the cache alone, so the fit (271: remote only) is read only to build a missing piece
 ## The species set's current fit name (current_fits in spOcc_fns.R)
 Fit_tag <- paste0(Fit_tag, current_fits[[Species_set]]$fit_suffix)
-Occ_mod_path <- find_fit(Species_set, Fit_tag)
-data_l_path <- paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Species_set, "_", current_fits[[Species_set]]$data_tag, ".rds")
 model_tag <- paste0(Fit_tag, "_", Species_set, if (community_state == "psi") "_psi")
-Occ_mod <- readRDS(Occ_mod_path)
-state_samples <- Occ_mod[[paste0(community_state, ".samples")]]
-data_l <- readRDS(data_l_path)
+nmds_cache <- paste0("Derived/Rdata/nmds/nmds_habitat_", model_tag, "_posterior_K", K, "_dim", nmds_k, "_distavg.rds")
+cached <- if (file.exists(nmds_cache)) readRDS(nmds_cache) else list()
 
-# Build per-draw community matrices ------------------------------------------
-# K draws evenly spaced across the posterior, rather than random, for even coverage
-draw_idx <- round(seq(1, dim(state_samples)[1], length.out = K))
-# One community (row) per surveyed location x period, as in the stacked fits; a multi-season fit's z is draws x species x location x period and also holds draws for unsurveyed periods (no data there), which are dropped
-if (length(dim(state_samples)) == 4) {
-  n_loc <- dim(data_l$y)[2]
-  surveyed <- which(apply(!is.na(data_l$y[1, , , , drop = FALSE]), c(2, 3), any), arr.ind = TRUE)
-  site_meta <- tibble(Id_survey = dimnames(data_l$y)[[2]][surveyed[, 1]], Period = dimnames(data_l$y)[[3]][surveyed[, 2]], Habitat = data_l$occ.covs$Habitat[surveyed[, 1]])
-  state_draws <- state_samples[draw_idx, , , , drop = FALSE]
-  dim(state_draws) <- c(length(draw_idx), dim(state_draws)[2], prod(dim(state_draws)[3:4]))
-  state_draws <- state_draws[, , (surveyed[, 2] - 1) * n_loc + surveyed[, 1], drop = FALSE]
-} else {
-  site_meta <- data_l$occ.covs[, c("Id_survey", "Habitat")]
-  state_draws <- state_samples[draw_idx, , , drop = FALSE]
-}
-# Habitat_split: each location's silvopasture type, read from the fit's habitat dummies (the data list carries only Habitat); multi-season fits only
-if (habitat_var == "Habitat_split") {
-  stopifnot(length(dim(Occ_mod$X)) == 3)
-  split_cols <- paste0("Habitat_split", c("Live_fence", "Dispersed_trees", "Bosque"))
-  loc_split <- c("Pastizales", "Live_fence", "Dispersed_trees", "Bosque")[1 + apply(Occ_mod$X[, 1, split_cols], 1, \(r) if (any(r == 1)) which(r == 1) else 0)]
-  stopifnot(identical(loc_split %in% c("Live_fence", "Dispersed_trees"), as.character(data_l$occ.covs$Habitat) == "Ssp"))
-  site_meta$Habitat <- loc_split[match(site_meta$Id_survey, dimnames(data_l$y)[[2]])]
-}
-# This data is already Meta-department-only (Department == "Meta" for every row); just exclude Mosaic
-site_idx <- which(site_meta$Habitat != "Mosaic")
-site_meta <- site_meta[site_idx, ]
-state_draws <- state_draws[, , site_idx, drop = FALSE] # K x species x sites
-# Translate to English for the figure - recoded here (not just in the legend labels) so every downstream Habitat-grouped object (ellipses, species_candidates, etc.) already carries the English term, with nothing left keyed to the Spanish original.
-site_meta$Habitat <- recode(site_meta$Habitat, Pastizales = "Pasture", Ssp = "Silvopasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest")
-
-# Every draw's matrix has the same sites x species shape, in the same order, which is what makes the Procrustes alignment below valid. A site with no species in a draw (a valid posterior state, e.g. a pasture survey with no detections) is at Bray-Curtis 1 from every other site, but two empty sites in one draw give an undefined 0/0 distance
-empty_sites <- apply(state_draws, c(1, 3), sum) == 0
-if (any(rowSums(empty_sites) > 1)) stop("A draw has two or more sites with no species present, so their Bray-Curtis distance is undefined")
-if (any(empty_sites)) message(sum(empty_sites), " site x draw combinations have no species present (Bray-Curtis 1 to every other site)")
-draw_comm <- function(i) {
-  mat <- t(state_draws[i, , ])
-  colnames(mat) <- Occ_mod$sp.names
-  mat
-}
-comm_l <- map(seq_len(K), draw_comm)
-
-# Reference dissimilarity matrix: average of the K draws' own Bray-Curtis distance matrices, not
-# a distance matrix computed from the mean occupancy data (comm_mean) - averaging *after*
-# computing dissimilarities avoids relying on distance-of-the-mean == mean-of-the-distances,
-# which doesn't hold in general for a nonlinear dissimilarity like Bray-Curtis. Computed from all
-# K draws as fit (not just the retained ones below) - a draw's fitting degeneracy is a property
-# of how well metaMDS could resolve its distance matrix, not evidence that the distance matrix
-# itself is invalid, so there's no principled reason to exclude it from the reference average.
-dist_l <- map(comm_l, ~ vegdist(.x, method = "bray"))
-dist_mean <- Reduce(`+`, dist_l) / length(dist_l)
-
-# Fit one reference ordination + K per-draw ordinations ----------------------
 # metaMDS's distance-matrix computation scales ~O(n^2), so K + 1 fits on ~460-row matrices are
 # much cheaper in total than the single fit on a 4600-row stacked matrix this script used
 # previously (~70 min - see Project_notes.md). Fitted independently, each draw's solution has
@@ -145,16 +94,85 @@ fit_nmds <- function(mat) {
   metaMDS(mat, k = nmds_k, distance = "bray", autotransform = FALSE, try = try_n, trymax = trymax_n, trace = 0)
 }
 
-nmds_cache <- paste0("Derived/Rdata/nmds/nmds_habitat_", model_tag, "_posterior_K", K, "_dim", nmds_k, "_distavg.rds")
-if (file.exists(nmds_cache)) {
-  cached <- readRDS(nmds_cache)
-} else {
-  cached <- list(nmds_ref = fit_nmds(dist_mean), nmds_draws = map(comm_l, fit_nmds))
+if (!all(c("nmds_ref", "nmds_draws", "sp_names", "site_meta", "draw_site_counts") %in% names(cached)) || !all(names(gradient_signs_97) %in% names(cached$site_meta))) {
+  # Fitted model and the data list it was fitted to (stacked msOcc_l_* or multi-season tmsOcc_l_*)
+  Occ_mod <- readRDS(find_fit(Species_set, Fit_tag))
+  state_samples <- Occ_mod[[paste0(community_state, ".samples")]]
+  data_l <- readRDS(paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Species_set, "_", current_fits[[Species_set]]$data_tag, ".rds"))
+
+  ## Build per-draw community matrices ----
+  # K draws evenly spaced across the posterior, rather than random, for even coverage
+  draw_idx <- round(seq(1, dim(state_samples)[1], length.out = K))
+  # One community (row) per surveyed location x period, as in the stacked fits; a multi-season fit's z is draws x species x location x period and also holds draws for unsurveyed periods (no data there), which are dropped
+  if (length(dim(state_samples)) == 4) {
+    n_loc <- dim(data_l$y)[2]
+    surveyed <- which(apply(!is.na(data_l$y[1, , , , drop = FALSE]), c(2, 3), any), arr.ind = TRUE)
+    site_meta <- tibble(Id_survey = dimnames(data_l$y)[[2]][surveyed[, 1]], Period = dimnames(data_l$y)[[3]][surveyed[, 2]], Habitat = data_l$occ.covs$Habitat[surveyed[, 1]])
+    # Each location-period's value of the gradient covariates (scaled, as fitted), from the fit's design matrix (locations x periods x terms)
+    site_meta[names(gradient_signs_97)] <- map(names(gradient_signs_97), \(v) Occ_mod$X[cbind(surveyed[, 1], surveyed[, 2], match(v, dimnames(Occ_mod$X)[[3]]))])
+    state_draws <- state_samples[draw_idx, , , , drop = FALSE]
+    dim(state_draws) <- c(length(draw_idx), dim(state_draws)[2], prod(dim(state_draws)[3:4]))
+    state_draws <- state_draws[, , (surveyed[, 2] - 1) * n_loc + surveyed[, 1], drop = FALSE]
+  } else {
+    site_meta <- data_l$occ.covs[, c("Id_survey", "Habitat")]
+    state_draws <- state_samples[draw_idx, , , drop = FALSE]
+  }
+  # Habitat_split: each location's silvopasture type, read from the fit's habitat dummies (the data list carries only Habitat); multi-season fits only
+  if (habitat_var == "Habitat_split") {
+    stopifnot(length(dim(Occ_mod$X)) == 3)
+    split_cols <- paste0("Habitat_split", c("Live_fence", "Dispersed_trees", "Bosque"))
+    loc_split <- c("Pastizales", "Live_fence", "Dispersed_trees", "Bosque")[1 + apply(Occ_mod$X[, 1, split_cols], 1, \(r) if (any(r == 1)) which(r == 1) else 0)]
+    stopifnot(identical(loc_split %in% c("Live_fence", "Dispersed_trees"), as.character(data_l$occ.covs$Habitat) == "Ssp"))
+    site_meta$Habitat <- loc_split[match(site_meta$Id_survey, dimnames(data_l$y)[[2]])]
+  }
+  # This data is already Meta-department-only (Department == "Meta" for every row); just exclude Mosaic
+  site_idx <- which(site_meta$Habitat != "Mosaic")
+  site_meta <- site_meta[site_idx, ]
+  state_draws <- state_draws[, , site_idx, drop = FALSE] # K x species x sites
+  # Translate to English for the figure - recoded here (not just in the legend labels) so every downstream Habitat-grouped object (ellipses, species_candidates, etc.) already carries the English term, with nothing left keyed to the Spanish original.
+  site_meta$Habitat <- recode(site_meta$Habitat, Pastizales = "Pasture", Ssp = "Silvopasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest")
+
+  draw_comm <- function(i) {
+    mat <- t(state_draws[i, , ])
+    colnames(mat) <- Occ_mod$sp.names
+    mat
+  }
+  comm_l <- map(seq_len(K), draw_comm)
+  cached$sp_names <- Occ_mod$sp.names
+  cached$site_meta <- site_meta
+  # Number of sites each species is present at, per draw (draws x species), for dropping rarely predicted species from the labels below
+  cached$draw_site_counts <- do.call(rbind, map(comm_l, colSums))
+
+  ## Fit one reference ordination + K per-draw ordinations ----
+  if (is.null(cached$nmds_ref)) {
+    # Every draw's matrix has the same sites x species shape, in the same order, which is what makes the Procrustes alignment below valid. A site with no species in a draw (a valid posterior state, e.g. a pasture survey with no detections) is at Bray-Curtis 1 from every other site, but two empty sites in one draw give an undefined 0/0 distance
+    empty_sites <- apply(state_draws, c(1, 3), sum) == 0
+    if (any(rowSums(empty_sites) > 1)) stop("A draw has two or more sites with no species present, so their Bray-Curtis distance is undefined")
+    if (any(empty_sites)) message(sum(empty_sites), " site x draw combinations have no species present (Bray-Curtis 1 to every other site)")
+
+    # Reference dissimilarity matrix: average of the K draws' own Bray-Curtis distance matrices, not
+    # a distance matrix computed from the mean occupancy data (comm_mean) - averaging *after*
+    # computing dissimilarities avoids relying on distance-of-the-mean == mean-of-the-distances,
+    # which doesn't hold in general for a nonlinear dissimilarity like Bray-Curtis. Computed from all
+    # K draws as fit (not just the retained ones below) - a draw's fitting degeneracy is a property
+    # of how well metaMDS could resolve its distance matrix, not evidence that the distance matrix
+    # itself is invalid, so there's no principled reason to exclude it from the reference average.
+    dist_l <- map(comm_l, ~ vegdist(.x, method = "bray"))
+    dist_mean <- Reduce(`+`, dist_l) / length(dist_l)
+    cached$nmds_ref <- fit_nmds(dist_mean)
+    cached$nmds_draws <- map(comm_l, fit_nmds)
+  }
+  # A cache made before the site details were stored must describe the same sites in the same order
+  stopifnot(nrow(scores(cached$nmds_ref, display = "sites")) == nrow(site_meta), nrow(scores(cached$nmds_draws[[1]], display = "species")) == length(cached$sp_names))
   dir.create(dirname(nmds_cache), showWarnings = FALSE, recursive = TRUE)
   saveRDS(cached, nmds_cache)
+  rm(Occ_mod, state_samples, state_draws, comm_l)
 }
 nmds_ref <- cached$nmds_ref
 nmds_draws <- cached$nmds_draws
+sp_names <- cached$sp_names
+site_meta <- cached$site_meta
+draw_site_counts <- cached$draw_site_counts
 nmds_ref # stress < 0.2 is interpretable, < 0.1 is ideal - bump nmds_k if too high
 
 # Flag/exclude degenerate and high-stress individual draws ------------------
@@ -189,7 +207,7 @@ if (length(high_stress_draws) > 0) {
 
 if (exclude_bad_draws && length(bad_draws) > 0) {
   nmds_draws <- nmds_draws[-bad_draws]
-  comm_l <- comm_l[-bad_draws]
+  draw_site_counts <- draw_site_counts[-bad_draws, , drop = FALSE]
   cat(sprintf(
     "Excluded %d of %d posterior draws (degenerate and/or stress > %.2f) from all downstream calculations and plots - %d draws remain.\n",
     length(bad_draws), K, stress_max_threshold, length(nmds_draws)
@@ -209,6 +227,16 @@ aligned <- map(nmds_draws, function(nmds_i) {
   pro <- procrustes(nmds_ref, nmds_i, symmetric = FALSE)
   list(sites = pro$Yrot, species = predict(pro, newdata = scores(nmds_i, display = "species")))
 })
+# NMDS axes are only defined up to reflection and each species set is aligned to its own reference, so the axes are signed to match the 97-species figure: NMDS1 puts pasture left of forest, NMDS2 puts silvopasture below pasture and forest (NMDS3, not plotted, left as fit)
+site_mean <- reduce(map(aligned, "sites"), `+`) / length(aligned)
+is_ssp <- site_meta$Habitat %in% c("Live fence", "Dispersed trees", "Silvopasture")
+## Each axis is signed on its own (reflecting one NMDS axis leaves the others unchanged), and every draw, site and species gets the same signs, so no layer can end up mirrored against another
+forest_vs_pasture <- colMeans(site_mean[site_meta$Habitat == "Forest", , drop = FALSE]) - colMeans(site_mean[site_meta$Habitat == "Pasture", , drop = FALSE])
+others_vs_ssp <- colMeans(site_mean[!is_ssp, , drop = FALSE]) - colMeans(site_mean[is_ssp, , drop = FALSE])
+## metaMDS rotates each solution to principal components, so the axes can swap meaning between species sets; the signing rules only reproduce the 97-species layout if NMDS1 is still the pasture-to-forest axis and NMDS2 still separates silvopasture
+if (which.max(abs(forest_vs_pasture)) != 1 || abs(others_vs_ssp[2]) < 0.05) stop("NMDS axes no longer match the 97-species layout (forest minus pasture centroid by axis: ", paste(round(forest_vs_pasture, 2), collapse = ", "), "; non-silvopasture minus silvopasture on NMDS2: ", round(others_vs_ssp[2], 2), "), so set axis_signs by hand after looking at the ordination")
+axis_signs <- c(sign(forest_vs_pasture[1]), sign(others_vs_ssp[2]), rep(1, nmds_k - 2))
+aligned <- map(aligned, \(a) map(a, \(m) sweep(m, 2, axis_signs, `*`)))
 
 # Per-draw aligned site scores, for the K thin ellipses
 draw_scores <- imap(aligned, function(a, i) {
@@ -226,17 +254,24 @@ mean_site_scores <- map(aligned, "sites") %>%
   as_tibble(.name_repair = ~ axes_names ) %>%
   bind_cols(site_meta)
 
+# Gradient check ----------------------------------------------------------------
+# Spearman correlation of each gradient covariate with the mean site scores on its axis; a sign that differs from the 97-species figure means the gradient runs the other way, and a weak correlation means it has moved to another axis
+gradient_rho <- tibble(Covariate = names(gradient_signs_97), Axis = gradient_axes[Covariate], Rho = map2_dbl(Covariate, Axis, \(v, a) cor(mean_site_scores[[a]], mean_site_scores[[v]], method = "spearman")), Sign_97 = gradient_signs_97)
+cat("\nEnvironmental gradients along the NMDS axes (Spearman correlation with the mean site scores):\n")
+print(gradient_rho)
+if (any(sign(gradient_rho$Rho) != gradient_rho$Sign_97 | abs(gradient_rho$Rho) < 0.3, na.rm = TRUE)) warning("An environmental gradient no longer runs along its axis in the same direction as in the 97-species NMDS, so the slides' gradient arrows do not fit this figure (see the table above)", immediate. = TRUE, call. = FALSE)
+
 species_scores <- map(aligned, "species") %>%
   reduce(`+`) %>%
   (\(x) x / length(aligned))() %>%
   as_tibble(.name_repair = ~ axes_names) %>%
-  mutate(Species = Occ_mod$sp.names)
+  mutate(Species = sp_names)
 
 # Mean number of sites each species is predicted present at, across the retained draws (fewer
 # than K if exclude_bad_draws dropped any) - used to drop rarely-predicted species from the
-# plotted labels below (species/site order is fixed and shared across comm_l, so this lines up
+# plotted labels below (species/site order is fixed and shared across the draws, so this lines up
 # positionally with species_scores$Species)
-species_site_counts <- map(comm_l, colSums) %>% reduce(`+`) %>% (\(x) x / length(comm_l))()
+species_site_counts <- colMeans(draw_site_counts)
 
 # Representative species photos ----------------------------------------------
 # Drop a PNG named "<Species_with_underscores>.png" into Figures/Species_images/ to illustrate it
@@ -279,14 +314,14 @@ species_photo_names <- str_remove(species_photo_files, "\\.png$")
 # only rarely predicted present (few occupied sites means each draw's occupancy pattern for it
 # can look quite different, and the mean position across draws inherits that instability).
 species_score_spread <- imap(aligned, ~ as_tibble(.x$species, .name_repair = ~ axes_names) %>%
-  mutate(Species = Occ_mod$sp.names, draw = .y)) %>%
+  mutate(Species = sp_names, draw = .y)) %>%
   list_rbind() %>%
   summarise(NMDS1_sd = sd(NMDS1), NMDS2_sd = sd(NMDS2), .by = Species)
 
 species_true_coords <- species_scores %>%
   filter(Species %in% intersect(species_photo_offsets$Species, species_photo_names)) %>%
   left_join(species_score_spread, by = "Species") %>%
-  mutate(mean_sites_occupied = species_site_counts[match(Species, Occ_mod$sp.names)])
+  mutate(mean_sites_occupied = species_site_counts[match(Species, sp_names)])
 cat("Representative species - true NMDS position, draw-to-draw SD, and mean sites occupied (for setting/updating offsets, and for judging how stable a position is):\n")
 print(species_true_coords, n = Inf)
 
@@ -451,7 +486,7 @@ habitat_centers <- mean_ellipse_fit %>%
 
 species_candidates <- species_scores %>%
   left_join(species_score_spread, by = "Species") %>%
-  mutate(mean_sites_occupied = species_site_counts[match(Species, Occ_mod$sp.names)]) %>%
+  mutate(mean_sites_occupied = species_site_counts[match(Species, sp_names)]) %>%
   filter(mean_sites_occupied >= candidate_min_sites) %>%
   cross_join(habitat_centers) %>%
   mutate(dist_to_center = sqrt((NMDS1 - cx)^2 + (NMDS2 - cy)^2)) %>%
