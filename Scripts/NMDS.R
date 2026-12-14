@@ -450,7 +450,7 @@ ellipse_counts <- count(species_scores, Class = Ellipse_class, name = "As_plotte
   full_join(summarise(draw_class_counts, Draw_median = median(n), Draw_lower = quantile(n, 0.025), Draw_upper = quantile(n, 0.975), .by = Class), by = "Class") %>%
   mutate(As_plotted = replace_na(As_plotted, 0L)) %>%
   arrange(desc(As_plotted), Class)
-write_csv(ellipse_counts, paste0("Derived/Excels/nmds_ellipse_counts_", model_tag, ".csv"))
+write_csv(ellipse_counts, paste0("Derived/Excels/NMDS/nmds_ellipse_counts_", model_tag, ".csv"))
 cat("\nSpecies inside each habitat ellipse (", if (is.null(ellipse_level)) "1 SD" else paste0(100 * ellipse_level, "%"), "; as plotted, and median / 95% interval over ", length(aligned), " draws):\n", sep = "")
 print(ellipse_counts, n = Inf)
 ## Species outside all three ellipses, against the bold ellipses enlarged ellipse_wide_scale times (as plotted positions only)
@@ -460,7 +460,7 @@ outside_counts <- species_scores %>%
   mutate(Class = ellipse_class(cbind(NMDS1, NMDS2), wide_fits)) %>%
   count(Class, name = "As_plotted") %>%
   arrange(desc(As_plotted), Class)
-write_csv(outside_counts, paste0("Derived/Excels/nmds_ellipse_counts_outside_x", ellipse_wide_scale, "_", model_tag, ".csv"))
+write_csv(outside_counts, paste0("Derived/Excels/NMDS/nmds_ellipse_counts_outside_x", ellipse_wide_scale, "_", model_tag, ".csv"))
 cat("\nSpecies outside all three ellipses, against the ellipses enlarged ", ellipse_wide_scale, " times:\n", sep = "")
 print(outside_counts, n = Inf)
 ## Every species against the enlarged ellipses (as plotted positions only), for the enlarged-ellipse figure
@@ -468,7 +468,7 @@ wide_counts <- species_scores %>%
   mutate(Class = ellipse_class(cbind(NMDS1, NMDS2), wide_fits)) %>%
   count(Class, name = "As_plotted") %>%
   arrange(desc(As_plotted), Class)
-write_csv(wide_counts, paste0("Derived/Excels/nmds_ellipse_counts_x", ellipse_wide_scale, "_", model_tag, ".csv"))
+write_csv(wide_counts, paste0("Derived/Excels/NMDS/nmds_ellipse_counts_x", ellipse_wide_scale, "_", model_tag, ".csv"))
 cat("\nAll species against the ellipses enlarged ", ellipse_wide_scale, " times:\n", sep = "")
 print(wide_counts, n = Inf)
 

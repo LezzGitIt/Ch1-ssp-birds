@@ -25,9 +25,9 @@ Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
 Event_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Event_covs.csv"
 ## Landscape canopy cover and woody canopy height in the ring from 50 m out to Ring_radius_m, per surveyed row (written by the scale-of-effect script, which chose 1.5 km), and the canopy-weighted silvopasture cover within 300 m (written by the silvopasture-canopy script)
-Fit_covs_path <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
+Fit_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 Ring_radius_m <- 1500
-Ssp_canopy_path <- "Derived/Excels/Ssp_canopy_by_survey.csv"
+Ssp_canopy_path <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
 ## Canopy cover counted for intensive silvopasture in the 50 m dispersed-tree share of the continuous-land-cover model, as in the grid classifier (user, 2026-11-26)
 Iss_canopy_weight <- 0.85
 

@@ -99,7 +99,7 @@ print(dag_complex_plot)
 # Unit: one row per location and year-group (the land-cover shares and distances are updated per year-group; seasons within a year-group share them, except landscape canopy cover, averaged over seasons)
 stacked_list_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds"
 lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
-ring_covs_path <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
+ring_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 landscape_radius_m <- 1500
 # Partial correlation (or its categorical analogue) marking a negligible and a substantial dependence
 ci_effect_small <- 0.1
@@ -134,7 +134,7 @@ ci_tests <- localTests(dag_test, dag_data, type = "cis.pillai", abbreviate.names
          Dependence = case_when(abs(Estimate) >= ci_effect_large ~ "Substantial", abs(Estimate) >= ci_effect_small ~ "Weak", .default = "Negligible"),
          across(c(Estimate, Lower, Upper), \(x) round(x, 3)), P_value = signif(P_value, 3)) %>%
   arrange(desc(abs(Estimate)))
-write_csv(ci_tests, "Derived/Excels/DAG_local_tests.csv")
+write_csv(ci_tests, "Derived/Excels/Other/DAG_local_tests.csv")
 print(ci_tests)
 
 ## Plot: one row per claim, the dependence with its 95% CI against the negligible and substantial bands

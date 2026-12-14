@@ -36,10 +36,10 @@ Tall_canopy_m <- c(10, 15)
 Height_fit_radii_m <- c(500, 1000, 1500, 2000, 2500, 3000, 5000)
 
 ## Outputs
-Rings_csv <- "Derived/Excels/Canopy_rings_by_location.csv"
-Rings_wide_csv <- "Derived/Excels/Canopy_rings_by_location_20km.csv"
-Height_rings_csv <- "Derived/Excels/Canopy_height_rings_by_location.csv"
-Fit_covs_csv <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
+Rings_csv <- "Derived/Excels/Scale_of_effect/Canopy_rings_by_location.csv"
+Rings_wide_csv <- "Derived/Excels/Scale_of_effect/Canopy_rings_by_location_20km.csv"
+Height_rings_csv <- "Derived/Excels/Scale_of_effect/Canopy_height_rings_by_location.csv"
+Fit_covs_csv <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 Fig_dir <- "Figures/Scale_of_effect"
 
 ## Fits to run, from the command line: 'baseline', 'r<radius>' (e.g. r300), 'h<radius>' / 'ha<radius>' (cover-by-height fits), or 'smoke' (10 batches, 1 chain, with the 1 km ring; checks the model terms), or 'traits' (species canopy responses by habitat density, last section); none when the script is sourced
@@ -398,7 +398,7 @@ if (any(str_detect(Soe_summary_files, "_soe_baseline_")) && length(Soe_summary_f
     mutate(across(c(Canopy_median, Canopy_lo, Canopy_hi), \(x) x / Ring_SD * 10, .names = "{.col}_per10pp")) %>%
     arrange(!is.na(Radius_m), Radius_m) %>%
     mutate(across(where(is.double), \(x) round(x, 3)))
-  write_csv(Radius_comparison, "Derived/Excels/Scale_of_effect_radius_comparison.csv")
+  write_csv(Radius_comparison, "Derived/Excels/Scale_of_effect/Scale_of_effect_radius_comparison.csv")
 
   ## ΔWAIC and the community canopy coefficient (per 10 percentage points, 95% CrI) against ring radius
   radius_fit_plot <- Radius_comparison %>%
@@ -445,7 +445,7 @@ if (exists("Baseline_waic") && length(Height_summary_files) > 0) {
     left_join(select(Radius_comparison, Radius_m, dWAIC_cover_only = dWAIC), by = "Radius_m") %>%
     arrange(Radius_m, factor(Term, names(Height_terms))) %>%
     mutate(across(where(is.double), \(x) round(x, 3)))
-  write_csv(Height_comparison, "Derived/Excels/Scale_of_effect_height_comparison.csv")
+  write_csv(Height_comparison, "Derived/Excels/Scale_of_effect/Scale_of_effect_height_comparison.csv")
 
   ### ΔWAIC of both fit types and the three community coefficients against ring radius
   height_radii_plot <- bind_rows(
@@ -543,7 +543,7 @@ if ("traits" %in% run_sections) {
   }) %>%
     list_rbind() %>%
     mutate(across(c(Median, Lower, Upper, P_positive, Bayes_R2), \(x) round(x, 3)))
-  write_csv(Trait_summary, "Derived/Excels/Scale_of_effect_canopy_by_habitat_density.csv")
+  write_csv(Trait_summary, "Derived/Excels/Scale_of_effect/Scale_of_effect_canopy_by_habitat_density.csv")
 
   ## One panel per radius: each species' canopy coefficient (posterior median, grey) by habitat density, the group means with 95% CrI (black) and the community-mean coefficient from the occupancy model (dashed line), so opposite group responses behind a near-zero community mean are visible
   density_labels <- c(Dense = "Dense", Semi_open = "Semi-open", Open = "Open")

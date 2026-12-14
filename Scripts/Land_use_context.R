@@ -42,8 +42,8 @@ Hansen_label <- "Hansen et al. (2013)"
 Potapov_label <- "Potapov (2025)"
 
 ## Outputs
-Forest_csv <- "Derived/Excels/Forest_area_meta_5km.csv"
-Woody_change_csv <- "Derived/Excels/Woody_change_meta_5km.csv"
+Forest_csv <- "Derived/Excels/Other/Forest_area_meta_5km.csv"
+Woody_change_csv <- "Derived/Excels/Other/Woody_change_meta_5km.csv"
 Fig_dir <- "Figures/Land_use_context"
 
 # Functions ----

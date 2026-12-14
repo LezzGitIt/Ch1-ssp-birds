@@ -27,16 +27,16 @@ tmsOcc_l_path <- paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Spe
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
 # Canopy-weighted silvopasture within 300 m (whole disc and the ring from 50 m out) and land cover of the 50 m disc of each survey, written by the silvopasture-canopy script
-Ssp_canopy_csv <- "Derived/Excels/Ssp_canopy_by_survey.csv"
+Ssp_canopy_csv <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
 # Canopy cover within 1.5 km (ring from 50 m out, percent) of each surveyed row, written by the scale-of-effect script, and the radius the model uses
-Fit_covs_path <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
+Fit_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 Cover_radius_m <- 1500
 # Canopy rasters (farm x year clips, else the national map) used for the ring covers, and the cache of mean canopy cover in each pasture or silvopasture location's 50 m disc
 Clip_dir <- "../Farm_diversity/Data/Geospatial/canopy_rasters"
 National_dir <- "../Geospatial_data/Environmental"
 Raster_years <- c(2013, 2014, 2016, 2017, 2019, 2022, 2024)
 Utm_crs <- "EPSG:32618"
-Disc_canopy_csv <- "Derived/Excels/Canopy_disc50_by_location.csv"
+Disc_canopy_csv <- "Derived/Excels/Model_inputs/Canopy_disc50_by_location.csv"
 
 # Converting a point's own Disc_radius_m disc changes silvopasture canopy within Buffer_radius_m by the disc's change in silvopasture canopy times the disc's share of the buffer
 Disc_radius_m <- 50
@@ -66,10 +66,10 @@ Ord_try <- 20
 Ord_seed <- 123
 
 # Output names carry the species count, so the two species sets' tables and figures sit side by side
-Out_csv <- paste0("Derived/Excels/Habitat_conversion_summary_", Species_set, ".csv")
-Out_species_csv <- paste0("Derived/Excels/Habitat_conversion_species_", Species_set, ".csv")
-Out_locations_csv <- paste0("Derived/Excels/Habitat_conversion_locations_", Species_set, ".csv")
-Out_landscape_csv <- paste0("Derived/Excels/Habitat_conversion_landscape_", Species_set, ".csv")
+Out_csv <- paste0("Derived/Excels/Habitat_conversion/Habitat_conversion_summary_", Species_set, ".csv")
+Out_species_csv <- paste0("Derived/Excels/Habitat_conversion/Habitat_conversion_species_", Species_set, ".csv")
+Out_locations_csv <- paste0("Derived/Excels/Habitat_conversion/Habitat_conversion_locations_", Species_set, ".csv")
+Out_landscape_csv <- paste0("Derived/Excels/Habitat_conversion/Habitat_conversion_landscape_", Species_set, ".csv")
 Fig_dir <- file.path("Figures/Habitat_conversion", paste0(Species_set, "spp"))
 
 level_labels <- c(Pastizales = "Pasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest")

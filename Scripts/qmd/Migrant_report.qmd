@@ -66,8 +66,8 @@ ms_rain_tag <- paste0("nopast_sep24_team_day_sep24_fref_r", comm_radius, "_rain_
 # Prior sensitivity: variance of the normal prior on the occupancy coefficients (single-species) or on their community-level means (multi-species), 1 and 10 instead of spOccupancy's default 2.72
 prior_vars <- c(1, 10)
 # Scale of effect of landscape canopy cover (2026-11-15): ring profiles and spatial-effect summaries, written by the migrant analysis script's ring_compare section
-ring_csv <- "Derived/Excels/Migrant_ss_ring_comparison.csv"
-ring_loadings_csv <- "Derived/Excels/Migrant_ms_ring_spatial_loadings.csv"
+ring_csv <- "Derived/Excels/Migrants/Migrant_ss_ring_comparison.csv"
+ring_loadings_csv <- "Derived/Excels/Migrants/Migrant_ms_ring_spatial_loadings.csv"
 # Non-spatial check of the community radius (2026-11-15 night): location random effect in place of the spatial factor, with and without canopy
 ms_nonsp_tag <- "oct15_team_day_fref_nonsp_ig11"
 ms_ring_nonsp_tag <- paste0("oct15_team_day_fref_r", comm_radius, "_nonsp_ig11")
@@ -419,6 +419,7 @@ phylopic_png <- imap_chr(phylopic_uuids, \(uuid, sp) {
   if (!file.exists(path)) png::writePNG(rphylopic::get_phylopic(uuid, format = "raster", height = 256), path)
   path
 })
+
 # One silhouette per facet, placed in panel (npc) units so it ignores the axis scales, with just giving the corner it is anchored by and the largest species max_width wide; setting each layer's data to its species confines it to that facet
 add_silhouettes <- \(p, x, y, just, max_width = 0.35) p + imap(phylopic_png, \(path, sp) {
   layer <- annotation_custom(grid::rasterGrob(png::readPNG(path), x = unit(x, "npc"), y = unit(y, "npc"), width = unit(max_width * body_length_cm[[sp]] / max(body_length_cm), "npc"), just = just, gp = grid::gpar(alpha = 0.6)))

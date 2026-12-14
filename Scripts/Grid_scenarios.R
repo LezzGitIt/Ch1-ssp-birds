@@ -18,11 +18,11 @@ source("Scripts/spOcc_fns.R")
 # Configuration ----
 ## Written by the grid land-cover script: cells, the grid's land-cover map, surveyed points, feature library, and the fitted grid classifier with its settings
 Grid_gpkg <- "Derived/Geospatial/Grid_landcover.gpkg"
-Grid_inputs_rds <- "Derived/Excels/Grid_scenario_inputs.rds"
+Grid_inputs_rds <- "Derived/Excels/Grid_landcover/Grid_scenario_inputs.rds"
 ## Survey years (for the canopy-map year of each farm), the silvopasture canopy and forest within 300 m of the surveyed rows, and their 1.5 km covariates, to check the recomputed covariates at the surveyed points
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
-Ssp_canopy_csv <- "Derived/Excels/Ssp_canopy_by_survey.csv"
-Fit_covs_path <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
+Ssp_canopy_csv <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
+Fit_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 ## National woody canopy cover (percent) and height (decimetres) maps; each farm uses the year nearest its latest survey
 National_dir <- "../Geospatial_data/Environmental"
 Raster_years <- c(2013, 2014, 2016, 2017, 2019, 2022, 2024)
@@ -46,7 +46,7 @@ Canopy_tol_m2 <- 5
 Out_dir <- "Derived/Rdata/Grid_scenarios"
 Cell_covs_rds <- file.path(Out_dir, "Grid_scenario_cells.rds")
 Features_gpkg <- file.path(Out_dir, "Grid_scenario_features_rep1.gpkg")
-Map_coefs_csv <- "Derived/Excels/Grid_map_canopy_by_class.csv"
+Map_coefs_csv <- "Derived/Excels/Grid_landcover/Grid_map_canopy_by_class.csv"
 Fig_dir <- "Figures/Grid_scenarios"
 Label_cols <- c(Pasture = "#f0e442", `Live fence` = "#e69f00", `Dispersed trees` = "#66bb6a", Forest = "#1b5e20")
 Habitat_labels <- c(Pastizales = "Pasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest")

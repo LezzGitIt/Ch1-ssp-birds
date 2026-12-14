@@ -16,9 +16,9 @@ source("Scripts/spOcc_fns.R")
 Polys_path <- "Derived/Geospatial/Lc_polys_canopy_meta.gpkg"
 ## Each land-cover layer before it was cropped to the buffers and snapped, with canopy weights (for the grid)
 Uncropped_path <- "Derived/Geospatial/Lc_uncropped_canopy_meta.gpkg"
-Ssp_canopy_csv <- "Derived/Excels/Ssp_canopy_by_survey.csv"
-Disc_layer_csv <- "Derived/Excels/Disc_composition_by_layer.csv"
-Farm_csv <- "Derived/Excels/Isolated_trees_by_location.csv"
+Ssp_canopy_csv <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
+Disc_layer_csv <- "Derived/Excels/Canopy/Disc_composition_by_layer.csv"
+Farm_csv <- "Derived/Excels/Canopy/Isolated_trees_by_location.csv"
 msOcc_l_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds"
 Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
@@ -63,16 +63,16 @@ Class_cols <- c(Forest = "#1b5e20", `Dispersed-tree canopy` = "#66bb6a", `Disper
 Label_cols <- c(Pasture = "#f0e442", `Live fence` = "#e69f00", `Dispersed trees` = "#66bb6a", Forest = "#1b5e20")
 Habitat_shapes <- c(Pasture = 21, `Live fence` = 24, `Dispersed trees` = 22, Forest = 23, Mosaic = 25)
 Fig_dir <- "Figures/Grid_landcover"
-Disc_csv <- "Derived/Excels/Grid_landcover_disc_composition.csv"
-Disc_summary_csv <- "Derived/Excels/Grid_landcover_disc_summary.csv"
-Classifier_csv <- "Derived/Excels/Grid_landcover_classifier_accuracy.csv"
-Classifier_rds <- "Derived/Excels/Grid_landcover_classifiers.rds"
-Cells_csv <- "Derived/Excels/Grid_landcover_cells.csv"
+Disc_csv <- "Derived/Excels/Grid_landcover/Grid_landcover_disc_composition.csv"
+Disc_summary_csv <- "Derived/Excels/Grid_landcover/Grid_landcover_disc_summary.csv"
+Classifier_csv <- "Derived/Excels/Grid_landcover/Grid_landcover_classifier_accuracy.csv"
+Classifier_rds <- "Derived/Excels/Grid_landcover/Grid_landcover_classifiers.rds"
+Cells_csv <- "Derived/Excels/Grid_landcover/Grid_landcover_cells.csv"
 ## Inputs of the grid intervention scenarios: the cells, the grid's land-cover map, the surveyed points and the feature library (real dispersed-tree stands and live-fence lines) in one GeoPackage, and the fitted grid classifier with the settings its inputs need
 Grid_gpkg <- "Derived/Geospatial/Grid_landcover.gpkg"
-Grid_inputs_rds <- "Derived/Excels/Grid_scenario_inputs.rds"
-Coverage_csv <- "Derived/Excels/Grid_landcover_coverage.csv"
-Flags_csv <- "Derived/Excels/Grid_landcover_flags.csv"
+Grid_inputs_rds <- "Derived/Excels/Grid_landcover/Grid_scenario_inputs.rds"
+Coverage_csv <- "Derived/Excels/Grid_landcover/Grid_landcover_coverage.csv"
+Flags_csv <- "Derived/Excels/Grid_landcover/Grid_landcover_flags.csv"
 Kml_path <- "Derived/Geospatial/kml/Grid_landcover_flags.kml"
 ## Points left out of the classifiers' training after the user's Google Earth review ('Points checked' in the land-cover edits workbook, 2026-11-26): points with both live fence and dispersed trees ('general ssp'), and G-MB-M-LH_01-B, whose imagery does not match the survey date; the occupancy models keep their collectors' labels. The review's relabels (EPO3_01 dispersed trees, LCA2_10 Mosaic, LD1_05 live fence, LE_06 pasture) are in the wrangling repo's habitat corrections table, so they reach every analysis through the site table
 Label_overrides <- tribble(
@@ -89,7 +89,7 @@ Rereview_ids <- c("G-AD-M-LPA_01", "G-AD-M-LCA2_08")
 ## Forage banks entering a surveyed point's 50 m disc, written with those points to their own Google Earth file for review; each description gives the habitats GAICA wrote down for the bird records at the point (2019 survey, column Habitat)
 Gaica_xlsx <- "Data/AVES_GAICA_ANALISIS-DISTANCIAMIENTO_2019_V14.xlsx"
 Forbank_kmz <- "Derived/Geospatial/kml/Forage_banks_near_points.kmz"
-Mosaic_csv <- "Derived/Excels/Grid_landcover_mosaic_candidates.csv"
+Mosaic_csv <- "Derived/Excels/Grid_landcover/Grid_landcover_mosaic_candidates.csv"
 ## Google Earth file of the digitized land cover (uncropped layers), one folder per layer and class, filled by class (RGB) at this opacity (0-255)
 Lc_kml_path <- "Derived/Geospatial/kml/Digitized_landcover_meta.kml"
 Lc_kml_cols <- c(forest = "#1b5e20", setosfor = "#00897b", distrees = "#66bb6a", livefence = "#e69f00", silvopast = "#7b3294", forbanks = "#c2a5cf", intpast = "#f0e442",
@@ -291,7 +291,7 @@ Disc <- Disc |>
   select(Id_survey, Year_grp, Lc_layer, Farm, Habitat_split, Exclude, Pasture_50, all_of(Comp_cols), Dist_lf, Dist_dt, Dist_forest) |>
   arrange(Habitat_split, Id_survey, Year_grp)
 stopifnot(!anyNA(Disc))
-write_csv(Label_overrides, "Derived/Excels/Grid_landcover_label_overrides.csv")
+write_csv(Label_overrides, "Derived/Excels/Grid_landcover/Grid_landcover_label_overrides.csv")
 ## Training set: one row per physical location, so the classifiers are trained and their accuracy reported on independent points (a location's rows, under several survey IDs or year-groups, share the field habitat and differ little in the disc: identical at the median location, 2026-11-27); the kept row is from the layer the grid uses there (ubc, else middle, else past), latest year-group
 Train <- filter(Disc, Habitat_split != "Mosaic", !Exclude) |>
   left_join(distinct(Site_habitat, Id_survey, Id_survey_no_dc), by = "Id_survey", relationship = "many-to-one") |>
@@ -602,7 +602,7 @@ Eligible <- st_drop_geometry(Hexes) |>
 print(Ssp_mix)
 print(Ssp_distributions)
 saveRDS(list(Scores = Classifier_scores, Calibration = Calibration, Response_curves = Response_curves, Stand_density = Stand_density, Pasture_disc = Pasture_disc, Example = Example_detail,
-             Ssp_mix = Ssp_mix, Ssp_distributions = Ssp_distributions, Fence_mix = Fence_mix, Eligible = Eligible, Majority_pasture_pct = Majority_pasture_pct, Mask_other_pct = Mask_other_pct), "Derived/Excels/Grid_classifier_detail.rds")
+             Ssp_mix = Ssp_mix, Ssp_distributions = Ssp_distributions, Fence_mix = Fence_mix, Eligible = Eligible, Majority_pasture_pct = Majority_pasture_pct, Mask_other_pct = Mask_other_pct), "Derived/Excels/Grid_landcover/Grid_classifier_detail.rds")
 ## Scenario inputs; the grid's map keeps only the columns the scenarios read, and fence lines that cross between ubc and middle extents stay as the pieces in each
 Lib_fences <- Fence_grid |> st_collection_extract("LINESTRING") |> st_cast("MULTILINESTRING") |> st_cast("LINESTRING", warn = FALSE) |> mutate(Length_m = as.numeric(st_length(geometry))) |> filter(Length_m > 0) |> select(lc_id, Lc_period, Type, Length_m)
 Lib_stands <- Stand_sizes |> st_collection_extract("POLYGON") |> st_cast("MULTIPOLYGON") |> st_cast("POLYGON", warn = FALSE) |> mutate(Area_m2 = as.numeric(st_area(geom))) |> select(lc_id, Lc_period, Canopy_weight, Area_m2)

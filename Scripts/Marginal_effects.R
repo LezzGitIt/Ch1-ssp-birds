@@ -67,14 +67,14 @@ Lc2711_specs <- tribble(
   select(model_tag, Occ_mod_path, focal_cont, focal_cat)
 if (Run_set == "lc2711") plot_specs <- Lc2711_specs
 # Canopy-weighted silvopasture within 300 m per survey (written by the silvopasture-canopy script), for the canopy-weighted fits
-Ssp_canopy_path <- "Derived/Excels/Ssp_canopy_by_survey.csv"
+Ssp_canopy_path <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
 # Figures go to a subfolder of Fig_root by model family (the land-cover-corrected fits one level further down, by species set): the habitat-conversion model the scenarios use, the earlier scale-of-effect fits, and (any tag not listed) the hinge-coded model set with its multi-panel figures
 Fig_root <- "Figures/Marginal_effects"
 Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(file.path(c("Habitat_conversion", "Base_model", "Base_model"), paste0(Species_set, "spp")), Lc2711_tags[c("conversion", "base", "time")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
 Hinge_dir <- file.path(Fig_root, "Hinge_models")
 walk(file.path(Fig_root, unique(c(Fig_subdirs, "Hinge_models"))), \(d) dir.create(d, showWarnings = FALSE, recursive = TRUE))
 # Ring cover, woody canopy height and mean survey date per surveyed row (written by the scale-of-effect script), for the scale-of-effect fits, and the radius their terms use
-Fit_covs_path <- "Derived/Excels/Scale_of_effect_fit_covs.csv"
+Fit_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 Fit_covs_radius_m <- 1500
 # Distance interaction model (hinge-coded, with a silvopasture-specific slope outside forest)
 Dist_mod_path <- "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_dist_hinge_f2_inits_2026-11-08.rds"

@@ -26,9 +26,9 @@ Time_levels <- c("13-14.Early", "13-14.Late", "16-17.Early", "16-17.Late", "19.E
 Out_dir <- "Derived/Rdata/Model_output/Temporal/Single_species"
 ## Scale of effect of landscape canopy cover (user, 2026-11-15): the ring radii, ring table and raster years of the 98-species scale-of-effect fits (Scale_of_effect.R), one forest-reference fit per radius per species, compared by WAIC against the fit without a ring (fref_free_short)
 Ring_radii_m <- c(150, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 20000)
-Rings_csv <- "Derived/Excels/Canopy_rings_by_location.csv"
+Rings_csv <- "Derived/Excels/Scale_of_effect/Canopy_rings_by_location.csv"
 ## 20 km ring (user, 2026-11-15: migrants may perceive the landscape at large scales), in its own table from Scale_of_effect.R
-Rings_20km_csv <- "Derived/Excels/Canopy_rings_by_location_20km.csv"
+Rings_20km_csv <- "Derived/Excels/Scale_of_effect/Canopy_rings_by_location_20km.csv"
 Raster_years <- c(2013, 2014, 2016, 2017, 2019, 2022, 2024)
 Ring_species <- c("Setophaga_striata", "Setophaga_ruticilla", "Piranga_rubra")
 
@@ -515,7 +515,7 @@ if ("ring_compare" %in% run_sections) {
     select(Species, Chains, Radius_m, WAIC, dWAIC, Canopy_median, Canopy_lo, Canopy_hi, P_pos, Max_Rhat, starts_with("Range_km"), starts_with("Spatial_var"), SD_w_sites) %>%
     mutate(across(where(is.double), \(x) round(x, 3))) %>%
     arrange(Species, Chains, Radius_m)
-  write_csv(Ring_compare, "Derived/Excels/Migrant_ss_ring_comparison.csv")
+  write_csv(Ring_compare, "Derived/Excels/Migrants/Migrant_ss_ring_comparison.csv")
   print(as.data.frame(Ring_compare))
   Ring_fits %>%
     filter(Species == "Community") %>%
@@ -523,7 +523,7 @@ if ("ring_compare" %in% run_sections) {
     unnest(Loadings_sq) %>%
     mutate(across(where(is.double), \(x) round(x, 3))) %>%
     arrange(Species_loading, Chains, Radius_m) %>%
-    write_csv("Derived/Excels/Migrant_ms_ring_spatial_loadings.csv")
+    write_csv("Derived/Excels/Migrants/Migrant_ms_ring_spatial_loadings.csv")
 
   ## ΔWAIC and the canopy coefficient against ring radius, one colour per species
   Ring_plot <- Ring_compare %>%
