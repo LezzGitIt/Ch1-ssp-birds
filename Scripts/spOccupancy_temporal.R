@@ -3,7 +3,8 @@
 # Model family: Bernoulli occupancy and Bernoulli detection with logit links (Polya-Gamma sampler); spatial NNGP exponential process with 2 latent factors, their loadings started at an earlier fit's posterior means; no AR(1) temporal effect (periods are unequally spaced 2013-2026), time enters as a fixed effect
 # Distance to the forest edge is hinge-coded: Dist_open (distance outside forest, 0 in forest) and Dist_inside (depth inside forest, 0 outside), so each side of the edge has its own slope and the habitat contrasts sit at the edge
 # svcTMsPGOcc with svc.cols = 1 is the same model as stMsPGOcc (seeded runs give bit-identical draws, 2026-11-02) but, unlike stMsPGOcc, accepts range.ind (species x location, so clipping is spatial, not seasonal)
-# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_year, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
+# Last section: forest-point occupancy models for groups of conservation concern, fitted to forest points only on the all-species data (see its configuration block)
+# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_year, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
 
 # Load libraries ----
 library(tidyverse)
@@ -12,6 +13,87 @@ library(spOccupancy)
 select <- dplyr::select
 filter <- dplyr::filter
 source("Scripts/spOcc_fns.R")
+
+# Functions ----
+## Subset a temporal data list to some species, in the given order (anchors first)
+subset_species <- function(data, species) {
+  stopifnot(all(species %in% dimnames(data$y)[[1]]))
+  data$y <- data$y[species, , , , drop = FALSE]
+  if (!is.null(data$range.ind)) data$range.ind <- data$range.ind[species, , drop = FALSE]
+  data
+}
+
+## Subset a temporal data list to some locations: detections, site and site x period occupancy covariates (factor levels absent from the subset dropped, so they get no coefficient), detection covariates, coordinates and range indicator
+subset_sites <- function(data, sites) {
+  keep_rows <- \(x) if (is.null(dim(x))) x[sites] else if (length(dim(x)) == 2) x[sites, , drop = FALSE] else x[sites, , , drop = FALSE]
+  data$y <- data$y[, sites, , , drop = FALSE]
+  data$occ.covs <- map(data$occ.covs, \(x) if (is.factor(x)) droplevels(keep_rows(x)) else keep_rows(x))
+  data$det.covs <- map(data$det.covs, keep_rows)
+  data$coords <- data$coords[sites, , drop = FALSE]
+  if (!is.null(data$range.ind)) data$range.ind <- data$range.ind[, sites, drop = FALSE]
+  data
+}
+
+## Re-standardize covariates (site vectors, site x period matrices or site x period x replicate arrays) to mean 0 and SD 1 over the surveyed cells, given as a logical array of the covariates' largest dimensions; unsurveyed cells are transformed alike
+rescale_covs <- function(covs, vars, surveyed) {
+  covs[vars] <- map(covs[vars], \(x) {
+    values <- if (length(x) == length(surveyed)) x[surveyed] else rep(as.vector(x), length.out = length(surveyed))[surveyed]
+    (x - mean(values, na.rm = TRUE)) / sd(values, na.rm = TRUE)
+  })
+  covs
+}
+
+## Original-unit ring canopy cover (%) and woody canopy height (m) at one radius for each stacked row (location x year-group x season), with the survey year (latest within the row) snapped to the nearest canopy-raster year, as in the scale-of-effect script
+ring_canopy_rows <- function(row_keys, event_covs, height_rings, raster_years, radius_m) {
+  event_years <- event_covs %>%
+    mutate(Id_survey = as.character(Id_survey)) %>%
+    distinct(Id_survey, Id_survey_no_dc, Year_grp, Season, Year) %>%
+    slice_max(by = c(Id_survey, Year_grp, Season), order_by = Year, with_ties = FALSE)
+  row_keys %>%
+    left_join(event_years, by = c("Id_survey", "Year_grp", "Season"), relationship = "one-to-one") %>%
+    mutate(Raster_year = map_dbl(Year, \(year) raster_years[which.min(abs(raster_years - year))])) %>%
+    left_join(filter(height_rings, Radius_m == radius_m), by = c("Id_survey_no_dc", "Raster_year"), relationship = "many-to-one") %>%
+    mutate(Cover_pct = 100 * Canopy_cover_check, Height_m = Canopy_height_woody_ring)
+}
+
+## Loadings starting values: an earlier fit's loadings re-expressed relative to the group's anchors (one per factor) (multiplying by the inverse of the anchors' block leaves the implied spatial covariance unchanged and gives the anchors the identity rows spOccupancy requires); species without earlier loadings start at 0
+reanchor_loadings <- function(loadings, species, anchors) {
+  known <- intersect(species, rownames(loadings))
+  n_factors <- length(anchors)
+  lambda <- matrix(0, length(species), n_factors, dimnames = list(species, NULL))
+  lambda[known, ] <- loadings[known, seq_len(n_factors), drop = FALSE] %*% solve(loadings[anchors, seq_len(n_factors), drop = FALSE])
+  lambda[upper.tri(lambda)] <- 0
+  diag(lambda) <- 1
+  lambda
+}
+
+## Location ID (as in the wrangling repo's Site_covs / Event_covs) of each integer-coded site, through the survey IDs; a named vector, names = the data list's site codes
+site_location_ids <- function(occ_covs, event_covs) {
+  key <- unique(data.frame(Site = as.character(occ_covs$Id_survey_no_dc), Id_survey = occ_covs$Id_survey))
+  key$Location <- event_covs$Id_survey_no_dc[match(key$Id_survey, event_covs$Id_survey)]
+  key <- unique(key[c("Site", "Location")])
+  stopifnot(!anyDuplicated(key$Site), !anyNA(key$Location))
+  setNames(key$Location, key$Site)
+}
+
+## Replace the detection covariate Prob_breed with a breeding curve (rows of the guild breeding table for one guild): each surveyed cell's day of year is recovered from the standardized Julian_day array, the curve's logit value looked up by location and day, and the result standardized over surveyed cells
+swap_breeding <- function(data, curves, julian_mean, julian_sd, site_ids) {
+  jd_raw <- data$det.covs$Julian_day * julian_sd + julian_mean
+  stopifnot(all(abs(jd_raw - round(jd_raw)) < 1e-6, na.rm = TRUE))
+  sites <- array(site_ids[dimnames(jd_raw)[[1]]], dim(jd_raw))
+  value <- curves$Logit_breed[match(paste(sites, round(jd_raw)), paste(curves$Id_survey_no_dc, curves$Julian_day))]
+  stopifnot(identical(is.na(value), is.na(as.vector(jd_raw))))
+  data$det.covs$Prob_breed <- array((value - mean(value, na.rm = TRUE)) / sd(value, na.rm = TRUE), dim(jd_raw), dimnames(jd_raw))
+  data
+}
+
+## Forest-point formulas to fit, named by their fit-name suffix: one scale-of-effect variant per radius in soe_radii_m (the 1.5 km canopy cover and woody canopy height replaced by the same pair in the ring from 50 m out to that radius, or dropped for radius 0), or the model itself when soe_radii_m is empty
+forest_variant_formulas <- function(formula, soe_radii_m, landscape_canopy = "Cover_h1500 * Height_h1500") {
+  text <- deparse1(formula)
+  stopifnot(str_detect(text, fixed(landscape_canopy)))
+  variants <- map(soe_radii_m, \(radius) as.formula(if (radius == 0) str_remove(text, fixed(paste(" +", landscape_canopy))) else str_replace(text, fixed(landscape_canopy), paste0("Cover_r", radius, " * Height_r", radius)))) %>% set_names(paste0("_soe", soe_radii_m))
+  if (length(variants)) variants else set_names(list(formula), "")
+}
 
 # Configuration ----
 ## Species set: "97" (species detected on at least 19 visits) or "271" (all species, range-clipped), both on the land cover as corrected on 2026-11-27 with the Unillanos distance fix (earlier fits: 275 species on the corrected land cover, 98 and 278 species on the earlier land cover with 459 location-periods); both share the 457 surveyed location-periods and every covariate, and fit names carry the species count
@@ -104,6 +186,43 @@ Lambda_source_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Occ_mod_98sp
 Lambda_inits_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_prec_nofarm_long_f2.rds", `271` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_278spp_add_split_f2_aligned.rds")[[Species_set]]
 ## Settings passed to fit_temporal() (spOcc_fns.R); every fit is seeded so a rerun reproduces its draws exactly
 fit_settings <- list(det.formula = det.formula, priors = priors, n.neighbors = n.neighbors, n.factors = N_factors, batch.length = batch.length, ar1 = ar1, mcmc = if (Chain_length == "short") mcmc_short else mcmc_long, out_dir = "Derived/Rdata/Model_output/Temporal", seed = 20261107)
+
+## Forest-point groups ----
+## Forest-point occupancy models for groups of conservation concern (last section; ported from the Fd-pd repo's 02_Guild_occupancy.R 2026-12-06, merged here from Forest_occupancy.R 2026-12-15): all species detected at forest points and the understory insectivores, fitted to forest points only on this script's all-species data
+Forest_out_dir <- "Derived/Rdata/Model_output/Temporal/Forest_groups"
+## Groups: all species with at least Forest_all_min_detections within-season replicate visits with a detection at forest points (user, 2026-12-03: membership by detections, so forest specialization can stay a trait in the post-hoc model; the Fd-pd fits used 5 = 134 species, and a refit with every species detected at forest points is planned, user 2026-12-06), and the understory insectivores, flagged in the Fd-pd repo's membership table (01b_Service_guilds.R: invertivore diet share >= 40%, Parker et al. strata including ground or understory, first-listed Parker habitat forest, at least 1 forest-point detection, minus hand-curated removals)
+Forest_all_min_detections <- 1
+Membership_path <- "../Fd-pd/Derived/Guild_membership.csv"
+Group_factors <- c(Forest_all = 1, Understory_insect = 1)
+## Anchors (one per factor): for all species a well-detected forest resident, Manacus manacus (313 of its 321 detections at forest points; user, 2026-12-03); for the understory insectivores a core understory resident (Parker stratum U only) detected at 40% of forest locations, rather than the edge and shrub generalist Todirostrum cinereum the all-habitat loadings pick (user, 2026-12-01)
+Anchors <- list(Forest_all = "Manacus_manacus", Understory_insect = "Cercomacroides_tyrannina")
+## Loadings starts, so every chain starts in the same sign mode: for all species the posterior-mean loadings of the 134-species 1.5 km short fit (chains agree in sign; species that fit lacked start at 0); none for the understory insectivores (spOccupancy's default)
+Loadings_start <- list(Forest_all = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_134spp_Forest_all_f1.rds")
+## Breeding curve in detection: the understory insectivores take the invertivores' curve (Fd-pd's 01c_Guild_breeding.R, Moreno-Palacios et al. trophic guilds; logit scale, standardized); all species keep the primary model's community-wide curve, re-standardized over the forest cells
+Breeding_guild <- c(Understory_insect = "Invertebrate")
+Guild_breeding_path <- "../Fd-pd/Derived/Guild_prob_breed.csv"
+## Spatial range prior (user, 2026-12-02): effective range uniform 0.5-66 km instead of the primary model's 23-25 km, so each group's fit estimates its own range; fit names gain _phi<upper km>
+Phi_range_km <- c(0.5, 66)
+Forest_level <- "Bosque"
+## Forest model: the primary model without the terms constant in forest, plus the riparian-forest indicator (riparian points carry most of the silvopasture cover at forest points) and the tallest canopy within 50 m (Canopy_height_m, woody-vegetation layer matched to survey year; a stand-maturity proxy the all-habitat model cannot use because habitat labels explain most of it); silvopasture in the 50-300 m ring. Collinearity at the 265 surveyed forest location-periods (2026-12-01): |r| <= 0.60, VIF <= 2.3
+## Rainfall stands for the whole elevation-climate gradient: at Meta forest points elevation correlates 0.95 with rainfall and -1.00 with mean temperature, so neither can enter beside it
+Forest_formula <- ~ Dist_inside + Forest_300 + Ssp_cw_ring + Cover_h1500 * Height_h1500 + Canopy_height_m + Riparian + Tot_prec + Year_cont
+## For all species (user, 2026-12-03) point placement enters as an edge indicator (reference: interior), so the silvopasture slope is adjusted for edge points, which have slightly more silvopasture nearby; depth inside the forest then counts only beyond the edge zone, so the indicator is a step at the edge and depth a slope among interior points. At the 105 forest locations: 38 edge locations, r(edge, depth beyond the edge zone) = -0.51, VIF 1.7 and 2.9; wider edge zones become collinear with depth (r = -0.81 at 30 m)
+Forest_formula_group <- list(Forest_all = ~ Edge + Depth_beyond_edge + Forest_300 + Ssp_cw_ring + Cover_h1500 * Height_h1500 + Canopy_height_m + Riparian + Tot_prec + Year_cont)
+## Edge zone: forest-labeled points outside the forest polygon (37 of 265 surveyed forest location-periods, up to 40 m outside) or at most this far inside it
+Edge_depth_m <- 5
+## A forest-edge indicator was tried in detection and dropped (user, 2026-12-02): community mean -0.04 [-0.36, 0.27], no species with a CrI excluding 0
+Forest_det_formula <- ~ Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
+## Continuous covariates re-standardized over the surveyed forest cells, so intercepts describe an average forest point (Prob_breed is standardized over the subset by swap_breeding; the scale-of-effect ring covariates are added to the list when built)
+Forest_rescale_occ <- c("Dist_inside", "Depth_beyond_edge", "Forest_300", "Ssp_cw_ring", "Cover_h1500", "Height_h1500", "Canopy_height_m", "Tot_prec", "Year_cont")
+Forest_rescale_det <- c("Pc_start", "Sampling_day_log")
+Canopy_rings_path <- "Derived/Excels/Scale_of_effect/Canopy_height_rings_by_location.csv"
+Raster_years <- c(2013, 2014, 2016, 2017, 2019, 2022, 2024)
+## Run arguments: a group name fits that group's model; with soe<radius> (e.g. soe1000, soe0 = no landscape canopy term) the scale-of-effect variants instead (user, 2026-12-02; 1.5 km chosen, 2026-12-03); 'short' uses the short chains; 'smoke_<group>' a 10-batch, 1-chain dimension check, nothing saved
+Forest_soe_radii_m <- as.numeric(str_remove(str_subset(run_sections, "^soe[0-9]+$"), "^soe"))
+Forest_short <- "short" %in% run_sections
+Forest_smoke_groups <- intersect(str_remove(str_subset(run_sections, "^smoke_"), "^smoke_"), names(Group_factors))
+Forest_run_groups <- union(intersect(run_sections, names(Group_factors)), Forest_smoke_groups)
 
 # Build the temporal list ----
 # Reshape the stacked list (rows = site x time) into the multi-season format of the vignette's hbefTrends data: y is species x site x time x replicate, site-constant occupancy covariates are site vectors, time-varying ones are site x time matrices, detection covariates are site x time x replicate arrays, and coords has one row per site; built once, then read from disk
@@ -301,3 +420,62 @@ walk(intersect(str_subset(names(occ_formulas), "^full1500"), run_sections), \(mo
 if ("add" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add, fit_tag("add"), settings = fit_settings, inits = lambda_inits))
 if ("add_split" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split, fit_tag("add_split"), settings = fit_settings, inits = lambda_inits))
 if ("add_split_year" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year, fit_tag("add_split_year"), settings = fit_settings, inits = lambda_inits))
+
+# Forest-point groups ----
+## Data subset to forest points and re-standardized before any breeding curve is swapped in (which standardizes over the subset); each group and variant is an independent call, so one failure (or a fit already on disk) does not stop the queue
+if (length(Forest_run_groups)) {
+  ## This script's data on the all-species set, with its variance priors (inverse-gamma(1, 0.1) on every among-species and collector-team variance); the forest covariates go on a copy of the data list
+  stopifnot(Species_set == "271", Variance_prior == "ig1")
+  Forest_l <- tmsOcc_l
+  ## Ring canopy cover and woody canopy height at each scale-of-effect radius, scaled over the surveyed location-periods as the primary script scales its 1.5 km pair; at 1.5 km they reproduce Cover_h1500 and Height_h1500 exactly (checked 2026-12-02)
+  Ring_covs <- map(setdiff(Forest_soe_radii_m, 0), \(radius) {
+    rows <- ring_canopy_rows(Row_keys, read_csv(Event_covs_path, show_col_types = FALSE), read_csv(Canopy_rings_path, show_col_types = FALSE), Raster_years, radius)
+    stopifnot(nrow(rows) == nrow(Row_keys), !anyNA(rows$Cover_pct))
+    set_names(list(to_site_period(scale_rows(rows$Cover_pct)), to_site_period(scale_rows(rows$Height_m))), paste0(c("Cover_r", "Height_r"), radius))
+  }) %>% list_flatten()
+  Forest_l$occ.covs[names(Ring_covs)] <- Ring_covs
+  Forest_rescale_occ <- c(Forest_rescale_occ, names(Ring_covs))
+  ## Edge indicator and depth beyond the edge zone (m) at forest-labeled points, from the signed distance to the forest polygon (negative inside; polygon matched to survey year); 0 at other points, which no group here uses
+  Is_forest_cell <- matrix(Forest_l$occ.covs$Habitat == Forest_level, nrow(Dist_m), ncol(Dist_m))
+  Forest_l$occ.covs$Edge <- (Is_forest_cell & Dist_m > -Edge_depth_m) * 1
+  Forest_l$occ.covs$Depth_beyond_edge <- ifelse(Is_forest_cell, pmax(-Dist_m - Edge_depth_m, 0), 0)
+  Forest_sites <- which(Forest_l$occ.covs$Habitat == Forest_level)
+  ## Members of each group, ordered by forest-point detections (anchors are moved to the front later)
+  Forest_detections <- apply(Forest_l$y[, Forest_sites, , , drop = FALSE], 1, sum, na.rm = TRUE)
+  Members <- list(
+    Forest_all = names(Forest_detections)[Forest_detections >= Forest_all_min_detections],
+    Understory_insect = read_csv(Membership_path, show_col_types = FALSE) %>% filter(Understory_insectivore) %>% pull(Species_ayerbe) %>% str_replace_all(" ", "_")
+  ) %>% map(\(species) species[order(-Forest_detections[species])])
+  stopifnot(unlist(Members) %in% names(Forest_detections))
+  ## Settings shared by every forest fit: the primary model's, with the forest detection formula, the wider range prior and this script's output folder (priors replaced whole, since modifyList() would merge the nested phi.unif bounds by position)
+  Forest_settings <- modifyList(fit_settings, list(out_dir = Forest_out_dir, det.formula = Forest_det_formula))
+  Forest_settings$priors$phi.unif <- list(3 / (Phi_range_km[2] * 1e3), 3 / (Phi_range_km[1] * 1e3))
+  Guild_curves <- read_csv(Guild_breeding_path, show_col_types = FALSE)
+  Julian_scaling <- read_csv(Scaling_path, show_col_types = FALSE) %>% filter(Process == "detection", Covariate == "Julian_day")
+  stopifnot(nrow(Julian_scaling) == 1)
+  Site_ids <- site_location_ids(msOcc_l$occ.covs, read_csv(Event_covs_path, show_col_types = FALSE))
+
+  walk(Forest_run_groups, \(group) {
+    n_factors <- Group_factors[[group]]
+    anchors <- Anchors[[group]]
+    stopifnot(length(anchors) == n_factors, anchors %in% Members[[group]])
+    species <- c(anchors, setdiff(Members[[group]], anchors))
+    inits <- if (group %in% names(Loadings_start)) list(lambda = list(reanchor_loadings(readRDS(Loadings_start[[group]]), species, anchors)))
+    guild_breeding <- group %in% names(Breeding_guild)
+    cat("\n", group, ":", length(species), "species,", n_factors, "factor(s), anchors", paste(anchors, collapse = ", "), "| breeding curve", if (guild_breeding) Breeding_guild[[group]] else "community-wide", "\n")
+    data <- subset_species(Forest_l, species) %>% subset_sites(Forest_sites)
+    surveyed_det <- apply(!is.na(data$y), 2:4, any)
+    data$occ.covs <- rescale_covs(data$occ.covs, Forest_rescale_occ, apply(surveyed_det, 1:2, any))
+    data$det.covs <- rescale_covs(data$det.covs, c(Forest_rescale_det, if (!guild_breeding) "Prob_breed"), surveyed_det)
+    if (guild_breeding) data <- swap_breeding(data, filter(Guild_curves, Guild == Breeding_guild[[group]]), Julian_scaling$Mean, Julian_scaling$SD, Site_ids)
+    iwalk(forest_variant_formulas(Forest_formula_group[[group]] %||% Forest_formula, Forest_soe_radii_m), \(formula, variant) {
+      ## Fit name: group, factor count, _ring for the ring silvopasture cover, _pr for the inverse-gamma(1, 0.1) variance priors, _gbreed for a guild breeding curve, _phi<upper km>, _ch50 for the 50 m canopy height, _lstart for the loadings start, then the variant and _short
+      tag <- paste0(group, "_forest_f", n_factors, if ("Ssp_cw_ring" %in% all.vars(formula)) "_ring", "_pr", if (guild_breeding) "_gbreed", "_phi", Phi_range_km[2], if ("Canopy_height_m" %in% all.vars(formula)) "_ch50", if (group %in% names(Loadings_start)) "_lstart", variant, if (Forest_short) "_short")
+      tryCatch(
+        fit_temporal(data, formula, tag, settings = Forest_settings, mcmc = if (Forest_short) mcmc_short else Forest_settings$mcmc, n_factors = n_factors, inits = inits, smoke = group %in% Forest_smoke_groups),
+        error = \(e) message("Fit failed for ", group, variant, ": ", conditionMessage(e))
+      )
+      invisible(gc())
+    })
+  })
+}

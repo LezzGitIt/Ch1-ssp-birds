@@ -66,6 +66,15 @@ Primary_fit_settings <- list(
 Additive_occ_formula <- update(Primary_occ_formula, ~ . - Habitat:Tot_prec)
 Mcmc_long <- list(n.batch = 2400, n.burn = 30000, n.thin = 75, n.chains = 3)
 
+## Forest-point scale-of-effect fits (fitted by the forest-point section of spOccupancy_temporal.R with the soe<radius> run argument), compared in the forest-point section
+Forest_fit_dir <- "Derived/Rdata/Model_output/Temporal/Forest_groups"
+## Scale-of-effect fits of all species at forest points (short chains), named by the landscape canopy ring radius; 1.5 km adopted (user, 2026-12-03)
+Forest_soe_fits <- c(None = "soe0", `1 km` = "soe1000", `1.5 km` = "soe1500", `2 km` = "soe2000", `3 km` = "soe3000") %>%
+  map_chr(\(v) paste0("Occ_mod_134spp_Forest_all_forest_f1_ring_pr_phi66_ch50_lstart_", v, "_short_2026-12-03"))
+Forest_soe_terms <- c(Edge = "Edge (<= 5 m inside forest)", Depth_beyond_edge = "Depth beyond the edge zone", Forest_300 = "Forest within 300 m", Ssp_cw_ring = "Silvopasture canopy 50-300 m",
+                      Cover = "Landscape canopy cover", Height = "Landscape woody canopy height", `Cover:Height` = "Cover x height", Canopy_height_m = "Tallest canopy within 50 m",
+                      Riparian = "Riparian forest", Tot_prec = "Rainfall", Year_cont = "Survey date")
+
 # Functions ----
 # Ring means from exactextractr's coverage-weighted disc sums and cell counts (one row per location x raster year x radius, the inner disc included): ring mean = (outer sum - inner sum) / (outer count - inner count)
 ring_means <- function(disc_sums, inner_m) {
@@ -85,6 +94,16 @@ cached_extract <- function(cache_csv, loc_years, extract_fn) {
   out <- dplyr::bind_rows(cached, extract_fn(missing)) |> dplyr::arrange(Id_survey_no_dc, Raster_year, Radius_m)
   readr::write_csv(out, cache_csv)
   out
+}
+
+## Community-level means and among-species variances of a forest-only fit (from its summary file), one row per term and parameter with the median and 95% CrI; the ring radius suffix (_r1000, _h1500) is dropped from the landscape canopy terms so fits at different radii share term names
+soe_coef_table <- function(summary_path, radius) {
+  s <- readRDS(summary_path)
+  map(c(`Community mean` = "beta.comm", `Among-species variance` = "tau.sq.beta"), \(par) {
+    q <- t(s$quantiles[[par]][c("2.5%", "50%", "97.5%"), , drop = FALSE])
+    tibble(Radius = radius, Term = str_remove_all(rownames(q), "_(r|h)[0-9]+"), Low = q[, 1], Median = q[, 2], High = q[, 3])
+  }) %>%
+    list_rbind(names_to = "Parameter")
 }
 
 # Load data ----
@@ -505,6 +524,26 @@ if (exists("Baseline_waic") && length(Height_summary_files) > 0) {
   print(height_interaction_plot)
 
   print(Height_comparison, n = Inf, width = Inf)
+}
+
+# Forest-point scale of effect ----
+## All species at forest points, one short fit per landscape canopy ring radius: (a) community-level mean of each occupancy coefficient and (b) its among-species variance (median, 95% CrI, logit scale), radii side by side; runs whenever the fits' summaries are present
+if (all(file.exists(file.path(Forest_fit_dir, "Summaries", paste0(Forest_soe_fits, "_summary.rds"))))) {
+  soe_coefs <- imap(Forest_soe_fits, \(f, radius) soe_coef_table(file.path(Forest_fit_dir, "Summaries", paste0(f, "_summary.rds")), radius)) %>%
+    list_rbind() %>%
+    filter(Term %in% names(Forest_soe_terms)) %>%
+    mutate(Term = fct_rev(factor(Forest_soe_terms[Term], levels = Forest_soe_terms)), Radius = factor(Radius, levels = names(Forest_soe_fits)), Parameter = fct_inorder(Parameter))
+  ## Radii as a single-hue ramp from light (no canopy term) to dark (3 km)
+  radius_colors <- set_names(c("#bdbdbd", "#9ecae1", "#4292c6", "#2171b5", "#08306b"), names(Forest_soe_fits))
+  soe_plot <- ggplot(soe_coefs, aes(x = Median, y = Term, color = Radius)) +
+    geom_vline(data = tibble(Parameter = factor("Community mean", levels = levels(soe_coefs$Parameter)), x = 0), aes(xintercept = x), linetype = "dashed", color = "grey50") +
+    geom_pointrange(aes(xmin = Low, xmax = High), size = 0.2, position = position_dodge(width = 0.7)) +
+    facet_wrap(~ Parameter, scales = "free_x") +
+    scale_color_manual(values = radius_colors, guide = guide_legend(reverse = TRUE)) +
+    labs(x = "Logit scale", y = NULL, color = "Landscape canopy\nring radius") +
+    theme_bw()
+  ggsave(file.path(Fig_dir, "Occupancy_forest_scale_of_effect_coefs.png"), soe_plot, width = 10, height = 6, bg = "white")
+  print(soe_plot)
 }
 
 # Species canopy responses by habitat density ----

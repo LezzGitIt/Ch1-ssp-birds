@@ -48,6 +48,101 @@ run_attenuation <- TRUE
 Attenuation_min_species <- 46
 # Cutoffs run before the full grid, which run first so their seeded draws are unchanged and label the x-axis (19, 10, 5, 2, 1, 50, 33, 25 visits = 97, 120, 158, 217, 271, 46, 66, 81 species on the 271-species fit)
 Attenuation_labeled_cutoffs <- c(19, 10, 5, 2, 1, 50, 33, 25)
+## Forest-point silvopasture slopes (last section, ported from Fd-pd's 04_Trait_posthoc.R on 2026-12-06): do traits explain how occupancy at forest points responds to silvopasture cover in the surrounding 50-300 m ring? The response is each species' Ssp_cw_ring slope draws from the forest-only fit of all species detected at forest points (the forest-point section of spOccupancy_temporal.R), regressed on forest-relevant traits in one model (user, 2026-12-15: its own traits, not the trait-group models above)
+run_forest_traits <- TRUE
+### Fit pinned by name, named by its group: all species with at least 5 detections at forest points, landscape canopy at 1.5 km (short fit made in the Fd-pd repo, 2026-12-03, moved here; silvopasture slopes nearly identical at every scale-of-effect radius); to be replaced by a refit from the forest-point section of spOccupancy_temporal.R with every species detected at forest points at least once
+Forest_fit_path <- c(Forest_all = "Derived/Rdata/Model_output/Temporal/Forest_groups/Occ_mod_134spp_Forest_all_forest_f1_ring_pr_phi66_ch50_lstart_soe1500_short_2026-12-03.rds")
+Forest_response_term <- "Ssp_cw_ring"
+### Traits (user, 2026-12-03): forest specialization stays a trait, since group membership is set by detections, not by it
+Forest_traits <- c("Forest_specialization", "Sensitivity", "Edge_share", "Dense", "Elev_range", "Log_mass", "HWI", "Fruit_nectar", "Migrant")
+Forest_binary_traits <- c("Dense", "Migrant")
+Forest_term_labels <- c(Forest_specialization = "Forest specialization (BIRDBASE)", Sensitivity = "Sensitivity to disturbance (Parker et al.)", Edge_share = "Share of habitats that are edge (Parker et al.)",
+                 Dense = "Dense habitat (AVONET)", Elev_range = "Elevation range", Log_mass = "Body mass (log)", HWI = "Hand-wing index", Fruit_nectar = "Fruit + nectar share of diet", Migrant = "Migrant (AVONET)")
+Forest_seed <- 20261203
+Forest_n_chains <- 3
+### Attenuation cutoffs by forest-point visits with a detection (the attenuation runs when run_attenuation is TRUE)
+Forest_attenuation_min_species <- 30
+Forest_attenuation_labeled_cutoffs <- c(5, 10, 15, 19, 25)
+### Traits from the Fd-pd repo (01_Ch1_traits.R; 01b_Service_guilds.R for the diet shares)
+Forest_traits_path <- "../Fd-pd/Derived/Functional_traits_ch1.csv"
+Forest_guilds_path <- "../Fd-pd/Derived/Service_guilds.csv"
+
+# Functions ----
+## Cutoffs for the trait attenuation: every cutoff giving a distinct species set (a cutoff between two observed detection counts repeats the next one's set) of at least min_species species, the labeled cutoffs first so their seeded draws do not depend on the rest of the grid; n_detect = named vector of each species' visits with a detection
+attenuation_cutoffs <- function(n_detect, labeled_cutoffs, min_species) {
+  cutoffs <- c(labeled_cutoffs, sort(unique(n_detect)))
+  n_species <- map_int(cutoffs, \(cutoff) sum(n_detect >= cutoff))
+  cutoffs[!duplicated(n_species) & n_species >= min_species]
+}
+
+## Posterior draws (draws x species) of one occupancy coefficient per species, and each species' number of within-season replicate visits with a detection in the fit's data (forest points only), read from the fit once and cached, since the fits are ~1.4 GB
+species_slope_draws <- function(fit_path, term, cache_path) {
+  if (file.exists(cache_path)) return(readRDS(cache_path))
+  fit <- readRDS(fit_path)
+  cols <- grep(paste0("^", term, "-"), colnames(fit$beta.samples), value = TRUE)
+  stopifnot(length(cols) > 0)
+  draws <- as.matrix(fit$beta.samples[, cols])
+  colnames(draws) <- str_remove(cols, paste0("^", term, "-"))
+  n_det <- apply(fit$y, 1, sum, na.rm = TRUE)
+  stopifnot(identical(names(n_det), colnames(draws)))
+  out <- list(draws = draws, n_detect_visits = n_det)
+  dir.create(dirname(cache_path), showWarnings = FALSE, recursive = TRUE)
+  saveRDS(out, cache_path)
+  out
+}
+
+## Candidate traits for a set of species (names as in the fits, with underscores), on their natural scales: Parker et al. (1996) sensitivity to disturbance (L, M, H = 1-3) and share of habitats that are edge, AVONET habitat density (Dense = 1) and migration (Migrant = 1 unless sedentary), BIRDBASE forest specialization, elevation range, log body mass, hand-wing index, and the AVONICHE fruit + nectar share of the diet
+species_traits <- function(species, traits_path, guilds_path) {
+  traits <- read_csv(traits_path, show_col_types = FALSE)
+  shares <- read_csv(guilds_path, show_col_types = FALSE) %>% select(Species_ayerbe, Fr, Ne)
+  tibble(Species = species, Species_ayerbe = str_replace_all(species, "_", " ")) %>%
+    left_join(traits, by = "Species_ayerbe") %>%
+    left_join(shares, by = "Species_ayerbe") %>%
+    mutate(Sensitivity = match(Parker_sensitivity, c("L", "M", "H")),
+           Dense = as.numeric(Habitat.Density == "Dense"),
+           Migrant = as.numeric(Migration_avo != "Sedentary"),
+           Log_mass = log(Mass),
+           HWI = `Hand-Wing.Index`,
+           Fruit_nectar = Fr + Ne) %>%
+    select(Species, Forest_specialization, Sensitivity, Edge_share, Dense, Elev_range, Log_mass, HWI, Fruit_nectar, Migrant)
+}
+
+## postHocLM of the slope draws on the chosen traits; continuous traits are standardized across these species, so each coefficient is the change in slope (logit scale) per SD of the trait, or between the two levels of a binary trait
+fit_trait_posthoc <- function(draws, traits, trait_vars, binary_vars, seed, n_chains) {
+  stopifnot(identical(traits$Species, colnames(draws)))
+  covs <- traits %>%
+    select(all_of(trait_vars)) %>%
+    mutate(across(!any_of(binary_vars), \(x) as.numeric(scale(x))))
+  missing <- colSums(is.na(covs))
+  if (any(missing > 0)) stop("Traits missing for some species: ", paste(names(missing)[missing > 0], missing[missing > 0], collapse = ", "))
+  set.seed(seed)
+  postHocLM(as.formula(paste("~", paste(trait_vars, collapse = " + "))), data = list(y = draws, covs = as.data.frame(covs)), n.chains = n_chains, verbose = FALSE)
+}
+
+## Coefficient table: posterior mean, 95% CrI and P(coefficient > 0) of every term, with Bayesian R2 and Rhat; fixed column order and rounding so reruns diff cleanly
+summarize_trait_posthoc <- function(fit, group, n_species) {
+  beta <- fit$beta.samples
+  tibble(Group = group, N_species = n_species, Term = colnames(beta),
+         Mean = colMeans(beta), Lower = apply(beta, 2, quantile, 0.025), Upper = apply(beta, 2, quantile, 0.975),
+         P_positive = colMeans(beta > 0), Rhat = unname(fit$rhat$beta),
+         R2_median = median(fit$bayes.R2), R2_lower = quantile(fit$bayes.R2, 0.025), R2_upper = quantile(fit$bayes.R2, 0.975)) %>%
+    mutate(across(where(is.double), \(x) round(x, 3)))
+}
+
+## Coefficient plot: posterior mean and 95% CrI of each trait coefficient, filled where the CrI excludes 0
+plot_trait_posthoc <- function(summary_tbl, term_labels) {
+  summary_tbl %>%
+    filter(Term != "(Intercept)") %>%
+    mutate(Trait = fct_rev(factor(term_labels[Term], levels = term_labels[term_labels %in% term_labels[Term]])),
+           Excludes_zero = factor(if_else(Lower > 0 | Upper < 0, "95% CrI excludes 0", "95% CrI includes 0"), levels = c("95% CrI excludes 0", "95% CrI includes 0"))) %>%
+    ggplot(aes(x = Mean, y = Trait)) +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "grey60", linewidth = 0.4) +
+    geom_linerange(aes(xmin = Lower, xmax = Upper), linewidth = 0.6, color = "grey20") +
+    geom_point(aes(fill = Excludes_zero), shape = 21, size = 2.6, color = "grey20", stroke = 0.6, show.legend = TRUE) +
+    scale_fill_manual(values = c("95% CrI excludes 0" = "grey20", "95% CrI includes 0" = "white"), drop = FALSE) +
+    labs(x = "Change in silvopasture slope (logit)", y = NULL, fill = NULL) +
+    theme(legend.position = "bottom", legend.justification = "center", plot.margin = margin(5.5, 15, 5.5, 5.5))
+}
 
 # Format ------------------------------------------------------------------
 # Reference distances on the hinge terms' scale (metres divided by the distance-to-forest SD, without centring)
@@ -279,10 +374,7 @@ if (Fit_local) {
   saveRDS(list(contrast_draws = y_draws_l, n_detect_visits = N_det), paste0("Derived/Rdata/postHoc_traits/contrast_draws_", sub("\\.rds$", "", basename(Occ_mod_path)), ".rds"))
 }
 if (run_attenuation) {
-  ## Every cutoff giving a distinct species set (a cutoff between two observed detection counts repeats the next one's set) of at least the minimum size
-  cutoffs <- c(Attenuation_labeled_cutoffs, sort(unique(N_det)))
-  n_species <- map_int(cutoffs, \(cutoff) sum(N_det >= cutoff))
-  cutoffs <- cutoffs[!duplicated(n_species) & n_species >= Attenuation_min_species]
+  cutoffs <- attenuation_cutoffs(N_det, Attenuation_labeled_cutoffs, Attenuation_min_species)
   set.seed(20261105)
   attenuation_summary <- map(cutoffs, \(cutoff) {
     keep <- names(N_det)[N_det >= cutoff]
@@ -364,3 +456,50 @@ y_draws %>%
   coord_cartesian(clip = "off") +
   labs(caption = "N = point-count visits with a detection") +
   theme(plot.margin = margin(5.5, 50, 5.5, 5.5))
+
+# Forest-point silvopasture slopes ----
+if (run_forest_traits) {
+  group <- names(Forest_fit_path)
+  fit_name <- tools::file_path_sans_ext(basename(Forest_fit_path[[group]]))
+  slopes <- species_slope_draws(Forest_fit_path[[group]], Forest_response_term, file.path("Derived/Rdata/postHoc_traits", paste0("forest_", Forest_response_term, "_draws_", fit_name, ".rds")))
+  draws <- slopes$draws
+  traits <- species_traits(colnames(draws), Forest_traits_path, Forest_guilds_path)
+  fit <- fit_trait_posthoc(draws, traits, Forest_traits, Forest_binary_traits, Forest_seed, Forest_n_chains)
+  summary_tbl <- summarize_trait_posthoc(fit, group, ncol(draws))
+  write_csv(summary_tbl, file.path("Derived/Excels/postHoc", paste0("Forest_posthoc_", Forest_response_term, "_", fit_name, ".csv")))
+  cat("\n", group, ":", ncol(draws), "species; Bayesian R2", summary_tbl$R2_median[1], "(", summary_tbl$R2_lower[1], "to", summary_tbl$R2_upper[1], "); max Rhat", max(summary_tbl$Rhat), "\n")
+  print(select(summary_tbl, Term, Mean, Lower, Upper, P_positive), n = Inf)
+  coef_plot <- plot_trait_posthoc(summary_tbl, Forest_term_labels)
+  ggsave(file.path("Figures/postHoc_traits", paste0("Forest_posthoc_", Forest_response_term, "_", fit_name, ".png")), coef_plot, width = 7.5, height = 4.5, dpi = 300, bg = "white")
+  print(coef_plot)
+
+  ## Forest-point trait attenuation ----
+  # Rare species' slopes are mostly shrunk to the community mean, so adding them should pull trait coefficients toward 0; each subset's model is refit from the same slope draws, with traits standardized within the subset (as in the full-set model) so a coefficient is always per SD among the species modeled
+  if (run_attenuation) {
+    n_det <- slopes$n_detect_visits
+    cutoffs <- attenuation_cutoffs(n_det, Forest_attenuation_labeled_cutoffs, Forest_attenuation_min_species)
+    attenuation_summary <- map(cutoffs, \(cutoff) {
+      keep <- n_det >= cutoff
+      fit_subset <- fit_trait_posthoc(draws[, keep, drop = FALSE], traits[keep, ], Forest_traits, Forest_binary_traits, Forest_seed, Forest_n_chains)
+      summarize_trait_posthoc(fit_subset, group, sum(keep)) %>% mutate(Cutoff = cutoff, .after = Group)
+    }) %>%
+      list_rbind() %>%
+      arrange(N_species, Term)
+    write_csv(attenuation_summary, file.path("Derived/Excels/postHoc", paste0("Forest_posthoc_attenuation_", Forest_response_term, "_", fit_name, ".csv")))
+
+    ## Each trait coefficient against the number of species in the subset (log axis), one panel per trait; line = posterior mean, band = 95% CrI
+    attenuation_plot <- attenuation_summary %>%
+      filter(Term != "(Intercept)") %>%
+      mutate(Trait = factor(Forest_term_labels[Term], levels = Forest_term_labels)) %>%
+      ggplot(aes(x = N_species, y = Mean, ymin = Lower, ymax = Upper)) +
+      geom_hline(yintercept = 0, linetype = "dashed") +
+      geom_ribbon(alpha = 0.2, fill = "#1b7837") +
+      geom_line(color = "#1b7837") +
+      scale_x_log10(breaks = c(min(attenuation_summary$N_species), map_int(Forest_attenuation_labeled_cutoffs, \(cutoff) sum(n_det >= cutoff)))) +
+      facet_wrap(~ Trait, scales = "free_y", labeller = label_wrap_gen(30)) +
+      labs(x = "Species in the subset (log scale)", y = "Trait coefficient (posterior mean, 95% CrI)") +
+      theme(strip.text = element_text(size = 9), axis.text = element_text(size = 9))
+    ggsave(file.path("Figures/postHoc_traits", paste0("Forest_posthoc_attenuation_", Forest_response_term, "_", fit_name, ".png")), attenuation_plot, width = 11, height = 9, bg = "white")
+    print(attenuation_plot)
+  }
+}
