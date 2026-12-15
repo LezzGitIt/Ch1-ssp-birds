@@ -42,7 +42,8 @@ Period_covs <- "Survey_date"
 Rstudio_sections <- "add_split"
 ## Minutes to wait after building the data and running any smoke tests before the full fits start: staggers two fits launched together (e.g. two factor counts in two RStudio sessions) so their end-of-fit memory peaks do not coincide; 0 = start at once
 Start_delay_min <- 0
-run_sections <- if (interactive()) Rstudio_sections else commandArgs(trailingOnly = TRUE)
+# A script that sources this one for its data sets Build_data_only <- TRUE first, so no fit starts whatever Rstudio_sections holds
+run_sections <- if (isTRUE(get0("Build_data_only"))) character(0) else if (interactive()) Rstudio_sections else commandArgs(trailingOnly = TRUE)
 
 ## Silvopasture cover term: Ssp_cw (canopy-weighted silvopasture in the whole 300 m disc; the fits to 2026-11-27) or Ssp_cw_ring (the same in the ring from 50 to 300 m, without the point's own disc, so the term describes only the land cover around the point count; user, 2026-11-28: deferred to the next big run of fits, especially the interaction models); ring fits' names gain _ring
 Ssp_cov <- "Ssp_cw_ring"

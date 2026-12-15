@@ -98,3 +98,5 @@ Docs/
 # Reports written only for my own understanding (not headed for a manuscript) stay local
 Scripts/qmd/Grid_simulation_report.qmd
 Scripts/qmd/Scale_of_effect_report.qmd
+Scripts/qmd/Prior_checks_report.qmd
+Scripts/qmd/Grid_landcover_report.qmd
