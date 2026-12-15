@@ -679,6 +679,15 @@ posthoc_term_labels <- c(
 )
 # Trait models in the coefficient plot from top to bottom: life history sits between specialization and clutch size, as clutch size marks both life-history speed and nesting, and eye size (light sensitivity) bridges morphology and specialization
 posthoc_model_order <- c("Morphology", "Eye_size", "Specialization", "Life_history", "Clutch_size", "Nest_location", "Nest_exposure")
+# Fit one postHocLM trait model on a subset of species: y_draws = draws-by-species table of one contrast (columns Genus_species), trait_data = a postHocLM data list for the full species set (covs with a Species_ayerbe column, y whose columns name the same species in the same order), keep_species = species to keep (Genus_species); a categorical trait left with one level in the subset is dropped from that subset's model; returns the fit and the subset's trait table
+posthoc_subset_fit <- function(y_draws, trait_data, formula, keep_species) {
+  rows <- stringr::str_replace(as.character(trait_data$covs$Species_ayerbe), " ", "_") %in% keep_species
+  covs <- droplevels(trait_data$covs[rows, ])
+  traits <- dplyr::select(covs, -Species_ayerbe)
+  single <- names(traits)[purrr::map_lgl(traits, \(x) !is.numeric(x) && dplyr::n_distinct(x) < 2)]
+  form <- if (length(single)) update(formula, as.formula(paste("~ . -", paste(single, collapse = " - ")))) else formula
+  list(fit = spOccupancy::postHocLM(formula = form, data = list(y = y_draws[, colnames(trait_data$y)[rows]], covs = covs)), covs = covs)
+}
 
 # Coefficient plot of the trait models: posterior mean and 95% CrI of every non-intercept coefficient, one column per contrast and one row block per trait model, colored by whether the CrI excludes zero; posthoc_summary is the post-hoc trait script's summary table (Contrast, Model, Term, Mean, Lower, Upper)
 plot_posthoc_traits <- function(posthoc_summary, contrast_labels = posthoc_contrast_labels, term_labels = posthoc_term_labels, model_order = posthoc_model_order) {
