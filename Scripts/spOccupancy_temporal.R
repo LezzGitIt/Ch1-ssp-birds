@@ -4,7 +4,7 @@
 # Distance to the forest edge is hinge-coded: Dist_open (distance outside forest, 0 in forest) and Dist_inside (depth inside forest, 0 outside), so each side of the edge has its own slope and the habitat contrasts sit at the edge
 # svcTMsPGOcc with svc.cols = 1 is the same model as stMsPGOcc (seeded runs give bit-identical draws, 2026-11-02) but, unlike stMsPGOcc, accepts range.ind (species x location, so clipping is spatial, not seasonal)
 # Last section: forest-point occupancy models for groups of conservation concern, fitted to forest points only on the all-species data (see its configuration block)
-# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_year, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
+# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_year, add_split_year_farm, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
 
 # Load libraries ----
 library(tidyverse)
@@ -95,6 +95,13 @@ forest_variant_formulas <- function(formula, soe_radii_m, landscape_canopy = "Co
   if (length(variants)) variants else set_names(list(formula), "")
 }
 
+## Split a site x period time covariate into a between-group part (each group's mean over its surveyed site-periods, repeated across its cells) and a within-group part (each cell's deviation from that mean); group = one value per site (e.g. farm), surveyed = logical site x period matrix
+split_time_wthin_btwn <- function(x, group, surveyed) {
+  group_mean <- tapply(x[surveyed], matrix(group, nrow(x), ncol(x))[surveyed], mean)
+  between <- matrix(group_mean[as.character(group)], nrow(x), ncol(x), dimnames = dimnames(x))
+  list(between = between, within = x - between)
+}
+
 # Configuration ----
 ## Species set: "97" (species detected on at least 19 visits) or "271" (all species, range-clipped), both on the land cover as corrected on 2026-11-27 with the Unillanos distance fix (earlier fits: 275 species on the corrected land cover, 98 and 278 species on the earlier land cover with 459 location-periods); both share the 457 surveyed location-periods and every covariate, and fit names carry the species count
 Species_set <- "271"
@@ -112,6 +119,8 @@ Ring_radius_m <- 1500
 Ssp_canopy_path <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
 ## Canopy cover counted for intensive silvopasture in the 50 m dispersed-tree share of the continuous-land-cover model, as in the grid classifier (user, 2026-11-26)
 Iss_canopy_weight <- 0.85
+## Grouping for the between / within split of survey date: Farm_num (19 farms; Farm_join_num would join neighbouring farms)
+Time_split_group <- "Farm_num"
 
 ## Site = physical location; time = year-group x season in chronological order (replicates stay the within-season visits, so closure is the same as in the stacked model)
 Site_col <- "Id_survey_no_dc"
@@ -143,6 +152,8 @@ occ_formulas <- list(
 occ_formulas$add_split <- ~ Habitat_split + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 ## Habitat-specific trend over time on the DAG base (user, 2026-11-27): kept out of the habitat-conversion models because the time interaction does not change their predictions, but a target in its own right
 occ_formulas$add_split_year <- ~ Habitat_split * Year_cont + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
+## The habitat-by-time model with survey date split into a between-farm part (each farm's mean survey date) and a within-farm part (each survey's deviation from it), to separate change on the same farms from turnover in which farms were surveyed when (user, 2026-12-15; moved here from the forest-point models, where the 2026-12-02 understory-insectivore fit split by location); if the habitat-by-between-farm terms are too weakly estimated, the fallback is Habitat_split * Year_wthin_farm + Year_btwn_farm (the within-farm trend is the one the question needs by habitat)
+occ_formulas$add_split_year_farm <- ~ Habitat_split * (Year_btwn_farm + Year_wthin_farm) + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
 ## The DAG base model with silvopasture as one habitat (user, 2026-12-05), so silvopasture's contrasts with pasture and forest are estimated directly rather than averaged over the two types
 occ_formulas$add <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 ## Habitat-conversion model with silvopasture split by type (user, 2026-11-27): every habitat interaction of 'full1500_f300_cw' except time, with live fence and dispersed trees each given their own slopes; fitted first, with the unsplit 'full1500_f300_cw' as the fallback if it proves too complex to converge
@@ -326,6 +337,10 @@ if (is.null(oc$Survey_date)) {
 }
 ## The same mean survey date under the name the habitat-context models use (the long-term time trend)
 oc$Year_cont <- oc$Survey_date
+## Mean survey date split into between- and within-farm parts, on the same scale (SDs of survey date); the farm means are taken over the surveyed location-periods only
+stopifnot(!is.null(oc[[Time_split_group]]), is.null(dim(oc[[Time_split_group]])))
+Surveyed_cells <- apply(!is.na(tmsOcc_l$y[1, , , , drop = FALSE]), 2:3, any)
+oc[c("Year_btwn_farm", "Year_wthin_farm")] <- split_time_wthin_btwn(oc$Year_cont, oc[[Time_split_group]], matrix(Surveyed_cells, nrow(oc$Year_cont)))
 
 ## Landscape canopy cover and woody canopy height in the 1.5 km ring, scaled over the surveyed location-periods; a ring with no canopy has no woody canopy height and takes the mean (0 once scaled), leaving its zero cover to the cover term
 Row_keys <- tibble(Id_survey = as.character(Stacked_oc$Id_survey), Year_grp = as.character(Stacked_oc$Year_grp), Season = as.character(Stacked_oc$Season))
@@ -420,6 +435,7 @@ walk(intersect(str_subset(names(occ_formulas), "^full1500"), run_sections), \(mo
 if ("add" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add, fit_tag("add"), settings = fit_settings, inits = lambda_inits))
 if ("add_split" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split, fit_tag("add_split"), settings = fit_settings, inits = lambda_inits))
 if ("add_split_year" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year, fit_tag("add_split_year"), settings = fit_settings, inits = lambda_inits))
+if ("add_split_year_farm" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year_farm, fit_tag("add_split_year_farm"), settings = fit_settings, inits = lambda_inits))
 
 # Forest-point groups ----
 ## Data subset to forest points and re-standardized before any breeding curve is swapped in (which standardizes over the subset); each group and variant is an independent call, so one failure (or a fit already on disk) does not stop the queue
