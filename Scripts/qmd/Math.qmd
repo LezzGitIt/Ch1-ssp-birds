@@ -9,7 +9,7 @@ editor: visual
 The same symbols and subscripts are used throughout.
 
 | Symbol | Meaning | In spOccupancy output |
-|------------------------|------------------------|------------------------|
+|----|----|----|
 | $i = 1, \dots, I$ | species ($I$ = number of species, 99) | `sp.names` |
 | $j = 1, \dots, J$ | site, i.e. one point count location × year group × season row ($J$ = 460) | rows of `occ.covs` |
 | $k = 1, \dots, K_j$ | replicate survey at site $j$ (up to 5) | columns of `det.covs` |
