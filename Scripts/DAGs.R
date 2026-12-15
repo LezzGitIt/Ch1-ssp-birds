@@ -97,7 +97,8 @@ print(dag_complex_plot)
 ### The DAG claims that some pairs of measured variables are independent given others; local tests check those claims against the surveyed points (Ankan, Wessels & Textor 2021, Current Protocols), and a clear dependence means a missing arrow or common cause
 # Judged by effect size as well as the p-value: rows repeat locations across year-groups and points cluster on farms, so p-values are too small and confidence intervals too narrow
 # Unit: one row per location and year-group (the land-cover shares and distances are updated per year-group; seasons within a year-group share them, except landscape canopy cover, averaged over seasons)
-stacked_list_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_98_hab_fix_jit1cm.rds"
+# Covariates from the all-species stacked list on the corrected land cover (the covariates do not depend on the species set); the landscape canopy table covers only its location-periods
+stacked_list_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_271_dat0212.rds"
 lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 ring_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 landscape_radius_m <- 1500
@@ -293,6 +294,8 @@ tidy_dagitty(idag_complex, layout = "fr") %>%
 idag <- dagify(
   Change_Biodiv_LC ~ Climate + Landscape_forest + Time_since_planting,  
   Landscape_forest ~ Farmer_values,
+  # Exposure = the modifier of the land-cover effect (as the Landscape_forestXlc_50m option above); adjustmentSets() needs one
+  exposure = "Landscape_forest",
   outcome = "Change_Biodiv_LC",
   latent = c("Farmer_values") 
 )
