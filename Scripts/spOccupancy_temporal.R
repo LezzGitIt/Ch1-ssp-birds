@@ -3,7 +3,7 @@
 # Model family: Bernoulli occupancy and Bernoulli detection with logit links (Polya-Gamma sampler); spatial NNGP exponential process with 2 latent factors, their loadings started at an earlier fit's posterior means; no AR(1) temporal effect (periods are unequally spaced 2013-2026), time enters as a fixed effect
 # Distance to the forest edge is hinge-coded: Dist_open (distance outside forest, 0 in forest) and Dist_inside (depth inside forest, 0 outside), so each side of the edge has its own slope and the habitat contrasts sit at the edge
 # svcTMsPGOcc with svc.cols = 1 is the same model as stMsPGOcc (seeded runs give bit-identical draws, 2026-11-02) but, unlike stMsPGOcc, accepts range.ind (species x location, so clipping is spatial, not seasonal)
-# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add_split, add_split_year, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
+# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_year, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
 
 # Load libraries ----
 library(tidyverse)
@@ -60,6 +60,8 @@ occ_formulas <- list(
 occ_formulas$add_split <- ~ Habitat_split + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 ## Habitat-specific trend over time on the DAG base (user, 2026-11-27): kept out of the habitat-conversion models because the time interaction does not change their predictions, but a target in its own right
 occ_formulas$add_split_year <- ~ Habitat_split * Year_cont + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
+## The DAG base model with silvopasture as one habitat (user, 2026-12-05), so silvopasture's contrasts with pasture and forest are estimated directly rather than averaged over the two types
+occ_formulas$add <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 ## Habitat-conversion model with silvopasture split by type (user, 2026-11-27): every habitat interaction of 'full1500_f300_cw' except time, with live fence and dispersed trees each given their own slopes; fitted first, with the unsplit 'full1500_f300_cw' as the fallback if it proves too complex to converge
 occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont
 ## Continuous-land-cover version of the split habitat-conversion model (user, 2026-11-27, on the corrected digitization; a first version on 2026-11-25 ran before the corrections): the habitat labels replaced by the 50 m disc shares of forest, live fence and dispersed-tree canopy (plus intensive silvopasture), each with the interactions the labels have, other land cover as a main effect, pasture the reference, and the distance hinge split at the forest edge by geometry
@@ -294,6 +296,7 @@ if (Start_delay_min > 0 && length(setdiff(run_sections, c("smoke", str_subset(ru
 # Habitat-conversion models ----
 walk(intersect(str_subset(names(occ_formulas), "^full1500"), run_sections), \(model) fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = lambda_inits))
 
-# Additive models with silvopasture split by type ----
+# Additive models ----
+if ("add" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add, fit_tag("add"), settings = fit_settings, inits = lambda_inits))
 if ("add_split" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split, fit_tag("add_split"), settings = fit_settings, inits = lambda_inits))
 if ("add_split_year" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year, fit_tag("add_split_year"), settings = fit_settings, inits = lambda_inits))
