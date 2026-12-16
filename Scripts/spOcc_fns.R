@@ -113,6 +113,25 @@ plot_gof <- function(gof_tbl){
 # Path of a fit's summary file (vectorized): <fit folder>/Summaries/<fit name>_summary.rds, so the small summaries sit apart from the ~2 GB fits
 fit_summary_path <- function(fit_path) file.path(dirname(fit_path), "Summaries", sub("\\.rds$", "_summary.rds", basename(fit_path)))
 
+## Slim fit
+# Path of a fit's slim copy (vectorized): <fit folder>/Slim/<fit name>.rds, under the fit's own name so find_fit(slim_ok = TRUE) can stand it in for the fit
+slim_fit_path <- function(fit_path) file.path(dirname(fit_path), "Slim", basename(fit_path))
+# Save the fields of a fitted model (object or .rds path) that the marginal-effects figures read (make_marginal_plot(): species names, occupancy and detection coefficient draws and design matrices), plus the chain dimensions, so a fit made on another machine can be plotted without moving the multi-GB fit; species-level latent states (z), spatial effects and loadings are dropped, so NMDS, goodness of fit and the trait models still need the full fit
+save_slim_fit <- function(fit, save_path) {
+  if (is.character(fit)) fit <- readRDS(fit)
+  dir.create(dirname(save_path), recursive = TRUE, showWarnings = FALSE)
+  saveRDS(fit[c("sp.names", "beta.samples", "alpha.samples", "X", "X.p", "n.post", "n.chains")], save_path)
+  invisible(save_path)
+}
+# Copy files (paths relative to the project root) into bring_back_dir under the same relative paths, so copying that folder's contents onto another machine's project root puts every file where the scripts look for it; missing files are skipped with a message
+copy_to_bring_back <- function(paths, bring_back_dir = "Derived/Remote_transfer/Bring_back") {
+  missing <- !file.exists(paths)
+  if (any(missing)) message("Not found, not copied: ", paste(paths[missing], collapse = ", "))
+  dest <- file.path(bring_back_dir, paths[!missing])
+  purrr::walk(unique(dirname(dest)), \(d) dir.create(d, recursive = TRUE, showWarnings = FALSE))
+  invisible(file.copy(paths[!missing], dest, overwrite = TRUE, copy.date = TRUE))
+}
+
 # Condense a fitted multi-species model (object or .rds path) into a small list holding everything the model log (spOcc_model_notes.xlsx) records, plus the community-level draws, so a fit made on another machine can be logged and its community effects explored without moving the multi-GB fit; saved as an .rds when save_path is given (default for a path input: the fit's name with a _summary suffix)
 # gof_draws: number of posterior draws the goodness-of-fit check uses, drawn at random (gof_seed) from all chains; NULL uses every draw
 summarize_fit <- function(fit, save_path = NULL, gof = FALSE, gof_draws = 200, gof_seed = 1){
@@ -229,8 +248,11 @@ current_fits <- list(
   `271` = list(data_tag = "dat0212", fit_suffix = "_ring_pr", ssp_cov = "Ssp_cw_ring")
 )
 # Path of the one saved fit named Occ_mod_<n_species>spp_<fit_tag>_<date>.rds in fit_dir, so a script can name a fit by species set and model without knowing the date it was fitted on (e.g. a fit made on another machine); stops if there is none or more than one, rather than picking the newest
-find_fit <- function(n_species, fit_tag, fit_dir = "Derived/Rdata/Model_output/Temporal") {
-  fits <- list.files(fit_dir, pattern = paste0("^Occ_mod_", n_species, "spp_", fit_tag, "_\\d{4}-\\d{2}-\\d{2}\\.rds$"), full.names = TRUE)
+# slim_ok: where the full fit is not in fit_dir, use its slim copy (save_slim_fit()) instead, for scripts that read only the fields the slim copy keeps
+find_fit <- function(n_species, fit_tag, fit_dir = "Derived/Rdata/Model_output/Temporal", slim_ok = FALSE) {
+  pattern <- paste0("^Occ_mod_", n_species, "spp_", fit_tag, "_\\d{4}-\\d{2}-\\d{2}\\.rds$")
+  fits <- list.files(fit_dir, pattern = pattern, full.names = TRUE)
+  if (slim_ok && length(fits) == 0) fits <- list.files(file.path(fit_dir, "Slim"), pattern = pattern, full.names = TRUE)
   if (length(fits) != 1) stop(length(fits), " fits match Occ_mod_", n_species, "spp_", fit_tag, "_<date>.rds in ", fit_dir, if (length(fits) > 1) paste0(": ", paste(basename(fits), collapse = ", ")))
   fits
 }
@@ -316,6 +338,7 @@ fit_temporal <- function(data, occ.formula, tag, settings, mcmc = settings$mcmc,
     saveRDS(mod, save_path); cat("SAVED", save_path, "\n")
     # Small summary in the Summaries/ subfolder for the model log, so a fit from another machine can be logged without copying it; an error here must not stop the sections still to run
     tryCatch(summarize_fit(mod, fit_summary_path(save_path)), error = function(e) message("Fit summary failed: ", conditionMessage(e)))
+    tryCatch(save_slim_fit(mod, slim_fit_path(save_path)), error = function(e) message("Slim fit failed: ", conditionMessage(e)))
   }
   mod
 }

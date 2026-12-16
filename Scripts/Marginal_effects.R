@@ -49,7 +49,7 @@ plot_specs <- tribble(
 ## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
 Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time"))
 Lc2711_models <- c("base", "conversion")
-Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag)) else character(0)
+Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag, slim_ok = TRUE)) else character(0)
 # Figure tags carry the species count, so the two species sets' figures sit side by side
 Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
 Lc2711_specs <- tribble(
