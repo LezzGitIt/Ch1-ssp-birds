@@ -30,11 +30,13 @@ library(tidyverse)
 library(knitr)
 source("Scripts/spOcc_fns.R")
 
-# Two fits with silvopasture split into live fence and dispersed trees: the base model plus habitat by time on all 271 species, with ring silvopasture cover and inverse-gamma(1, 0.1) variance priors (habitat contrasts at the mean survey date, species effects, time figure, NMDS and trait models), and the habitat-conversion model with every habitat interaction except time on the retired 275-species set (surrounding-silvopasture figure; no 271-species version yet); to switch fits, change these paths and rerun the marginal-effects, NMDS and post-hoc trait scripts on them so the figure and table paths below exist
+# Fits with silvopasture split into live fence and dispersed trees (a third, the riparian-split model, is listed last): the base model plus habitat by time on all 271 species, with ring silvopasture cover and inverse-gamma(1, 0.1) variance priors (habitat contrasts at the mean survey date, species effects, time figure, NMDS and trait models), and the habitat-conversion model with every habitat interaction except time on the retired 275-species set (surrounding-silvopasture figure; no 271-species version yet); to switch fits, change these paths and rerun the marginal-effects, NMDS and post-hoc trait scripts on them so the figure and table paths below exist
 model_paths <- c(
   conversion = "Derived/Rdata/Model_output/Temporal/Occ_mod_275spp_full1500_f300_cw_split_f2_inits_2026-11-28.rds",
   # Fit on the remote; only its summary and slim copy (coefficient draws and design matrix) are on the laptop
-  time = "Derived/Rdata/Model_output/Temporal/Occ_mod_271spp_add_split_year_f2_inits_ring_pr_2026-12-04.rds"
+  time = "Derived/Rdata/Model_output/Temporal/Occ_mod_271spp_add_split_year_f2_inits_ring_pr_2026-12-04.rds",
+  # The additive base model with forest split into non-riparian and riparian forest (all 271 species, ring silvopasture cover, inverse-gamma(1, 0.1) variance priors), for the habitat contrasts and figure; fit on the remote, summary and slim copy on the laptop
+  rip = "Derived/Rdata/Model_output/Temporal/Occ_mod_271spp_add_split_rip_f2_inits_ring_pr_2026-12-16.rds"
 )
 # Summaries of the 97-species habitat-by-time fits on the earlier inputs and on the current inputs and priors, for the sentence tracing the pasture trend's reversal in the 271-species fit
 time_97_summary_path <- fit_summary_path("Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_year_f2_inits_2026-11-28.rds")
@@ -73,7 +75,7 @@ fig_paths <- c(
   # Simplified causal diagram with each model's adjustment set, from the DAG script
   dag = "Figures/DAGs/dag_report_simple.png",
   # Marginal-effects figures (Run_set = "lc2711"): habitat contrasts and time from the base model plus habitat by time (271 species), surrounding silvopasture from the habitat-conversion model (275 species)
-  habitat = "Figures/Marginal_effects/Base_model/271spp/marginal_add_split_year_271_habitat_split.png",
+  habitat = "Figures/Marginal_effects/Base_model/271spp/marginal_add_split_rip_271_habitat_split_rip.png",
   time = "Figures/Marginal_effects/Base_model/271spp/marginal_add_split_year_271_habitat_split_year_cont.png",
   ssp_cover = "Figures/Marginal_effects/Habitat_conversion/275spp/marginal_full1500_f300_cw_split_275_habitat_split_ssp_cw.png",
   # Surrounding silvopasture (50-300 m ring) averaged over habitats, from the base model plus habitat by time (271 species), panel b of the surrounding-silvopasture figure
@@ -96,7 +98,7 @@ dag_tests_path <- "Derived/Excels/Other/DAG_local_tests.csv"
 ci_effect_small <- 0.1
 # Prior sensitivity of the community means (importance reweighting), for the sentence on whether the variance priors drive the pasture time trend
 prior_sens_path <- "Derived/Excels/Prior_checks/Prior_sensitivity_community_means.csv"
-needed <- c(fig_paths, dag_sets_path, dag_river_path, dag_tests_path, prior_sens_path, summary_paths, ui_summary_path, slim_fit_path(model_paths[["time"]]), time_97_summary_path, time_97_new_summary_path, attenuation_path, phylo_path, trees_path)
+needed <- c(fig_paths, dag_sets_path, dag_river_path, dag_tests_path, prior_sens_path, summary_paths, ui_summary_path, slim_fit_path(model_paths[["time"]]), slim_fit_path(model_paths[["rip"]]), time_97_summary_path, time_97_new_summary_path, attenuation_path, phylo_path, trees_path)
 if (!all(file.exists(needed))) stop("Missing file(s): ", paste(needed[!file.exists(needed)], collapse = ", "))
 # NMDS draws with stress at or below the first value (degenerate) or above the second (not interpretable) are dropped, as in the NMDS script
 nmds_stress_limits <- c(0.01, 0.2)
@@ -113,6 +115,9 @@ migration_labels <- c(Long_distance = "Long-distance migrant", Partial = "Partia
 # Species-level coefficient draws and the occupancy design matrix from the fit's slim copy (~55 MB; the full fit stays on the remote)
 fit <- readRDS(slim_fit_path(model_paths[["time"]]))
 base_fit <- list(beta = as.matrix(fit$beta.samples), X = fit$X, n_chains = fit$n.chains, sp_names = fit$sp.names)
+# The same from the riparian-split model's slim copy, for the community-average occupancy by habitat
+fit <- readRDS(slim_fit_path(model_paths[["rip"]]))
+rip_fit <- list(beta = as.matrix(fit$beta.samples), sp_names = fit$sp.names)
 rm(fit)
 ```
 
@@ -185,25 +190,44 @@ row_covs <- row_keys %>%
 stopifnot(!anyNA(row_covs))
 occ_sd <- c(Ssp_cw = sd(row_covs$Ssp_cw), Year_cont = sd(row_covs$Survey_date))
 
-## Community-level habitat effects at the mean survey date from the habitat-by-time model (logit scale; relative to pasture, other covariates at their means); forest contrasts compare forest at its reference depth with the open habitats at their reference distance
-bc <- summaries$time$draws$beta.comm
-lf_vs_pasture <- bc[, "Habitat_splitLive_fence"]
-dt_vs_pasture <- bc[, "Habitat_splitDispersed_trees"]
-forest_vs_pasture <- bc[, "Habitat_splitBosque"] + d_in * bc[, "Dist_inside"] - d_open * bc[, "Dist_open"]
+## Community-level habitat effects from the riparian-split model (logit scale; relative to pasture, other covariates at their means); non-riparian and riparian forest are compared at the forest reference depth with the open habitats at their reference distance
+br <- summaries$rip$draws$beta.comm
+rip_term <- \(h) br[, paste0("Habitat_split_rip", h)]
+forest_depth_shift <- d_in * br[, "Dist_inside"] - d_open * br[, "Dist_open"]
+lf_vs_pasture <- rip_term("Live_fence")
+dt_vs_pasture <- rip_term("Dispersed_trees")
+forest_vs_pasture <- rip_term("Bosque") + forest_depth_shift
+riparian_vs_pasture <- rip_term("Riparian") + forest_depth_shift
 lf_vs_dt <- lf_vs_pasture - dt_vs_pasture
 lf_vs_forest <- lf_vs_pasture - forest_vs_pasture
 dt_vs_forest <- dt_vs_pasture - forest_vs_pasture
-# The habitat paragraph states these directions in words, so stop if they change
-stopifnot(mean(lf_vs_pasture > 0) > 0.95, mean(dt_vs_pasture > 0) > 0.95, mean(lf_vs_forest < 0) > 0.95, mean(dt_vs_forest < 0) > 0.95, !excl0(lf_vs_dt))
+riparian_vs_forest <- riparian_vs_pasture - forest_vs_pasture
+# The habitat paragraph states these directions in words (riparian forest tending to exceed non-riparian forest), so stop if they change
+stopifnot(mean(lf_vs_pasture > 0) > 0.95, mean(dt_vs_pasture > 0) > 0.95, mean(lf_vs_forest < 0) > 0.95, mean(dt_vs_forest < 0) > 0.95, !excl0(lf_vs_dt), mean(lf_vs_dt > 0) > 0.9, mean(riparian_vs_forest > 0) > 0.9)
+# The silvopasture contrasts at the mean survey date in the habitat-by-time model, which the other results use, for the sentence comparing the two models
+bt <- summaries$time$draws$beta.comm
+lf_vs_pasture_time <- bt[, "Habitat_splitLive_fence"]
+dt_vs_pasture_time <- bt[, "Habitat_splitDispersed_trees"]
+stopifnot(mean(lf_vs_pasture_time > 0) > 0.95, mean(dt_vs_pasture_time > 0) > 0.95)
+# Convergence of the riparian-split model: its community-level parameters with Rhat >= 1.1 (the text names one, the community mean of the canopy-cover slope) and the largest Rhat of the rest
+rhat_rip <- summaries$rip$rhat[c("beta.comm", "tau.sq.beta", "alpha.comm", "tau.sq.alpha", "sigma.sq.p")] %>% unlist()
+rhat_rip_high <- rhat_rip[rhat_rip >= 1.1]
+stopifnot(length(rhat_rip_high) == 1, summaries$rip$occ_terms[as.integer(str_extract(names(rhat_rip_high), "\\d+$"))] == "Cover_h1500", startsWith(names(rhat_rip_high), "beta.comm"))
 ## Community-average predicted occupancy in each habitat: per draw, the mean across species of each species' predicted probability (as in the marginal-effects figures)
 coef_draws <- function(term) base_fit$beta[, paste0(term, "-", base_fit$sp_names)]
 b0 <- coef_draws("(Intercept)")
 open_dist <- d_open * coef_draws("Dist_open")
+# From the riparian-split model, as in its figure
+rip_coef <- function(term) rip_fit$beta[, paste0(term, "-", rip_fit$sp_names)]
+rb0 <- rip_coef("(Intercept)")
+r_open <- d_open * rip_coef("Dist_open")
+r_in <- d_in * rip_coef("Dist_inside")
 occ_split <- list(
-  Pasture = rowMeans(plogis(b0 + open_dist)),
-  Live_fence = rowMeans(plogis(b0 + coef_draws("Habitat_splitLive_fence") + open_dist)),
-  Dispersed_trees = rowMeans(plogis(b0 + coef_draws("Habitat_splitDispersed_trees") + open_dist)),
-  Forest = rowMeans(plogis(b0 + coef_draws("Habitat_splitBosque") + d_in * coef_draws("Dist_inside")))
+  Pasture = rowMeans(plogis(rb0 + r_open)),
+  Live_fence = rowMeans(plogis(rb0 + rip_coef("Habitat_split_ripLive_fence") + r_open)),
+  Dispersed_trees = rowMeans(plogis(rb0 + rip_coef("Habitat_split_ripDispersed_trees") + r_open)),
+  Forest = rowMeans(plogis(rb0 + rip_coef("Habitat_split_ripBosque") + r_in)),
+  Riparian = rowMeans(plogis(rb0 + rip_coef("Habitat_split_ripRiparian") + r_in))
 )
 ## Share of the forest bird community supported by silvopasture: forest species are those whose forest specialization (the trait table's rank-weighted share of wooded habitats) exceeds forest_spec_min, a definition independent of the occupancy model (a model-based one, P(forest > pasture) >= 0.9, picked 264 of 271 species, since pooling pulls nearly every species toward the community's forest effect); within each draw, their summed predicted occupancy probability in each silvopasture type divided by their sum in forest, i.e. the expected number of forest species at a silvopasture location as a share of that at a forest location (same reference conditions as above)
 forest_spec_min <- 0.75
@@ -362,7 +386,8 @@ draw_stress <- map_dbl(nmds$nmds_draws, "stress")
 n_nmds_kept <- sum(draw_stress > nmds_stress_limits[1] & draw_stress <= nmds_stress_limits[2])
 # Species whose (posterior-mean) NMDS score lies inside each habitat's bold ellipse, species inside two or more ellipses counted in each overlap, and outside all four
 nmds_counts <- read_csv(nmds_counts_path, show_col_types = FALSE)
-n_sp_only <- map_int(set_names(unname(split_labels)), \(h) sum(nmds_counts$As_plotted[nmds_counts$Class == h]))
+# The NMDS figure splits forest into non-riparian forest ("Forest") and riparian forest ("Forest (riparian)") by the field label
+n_sp_only <- map_int(set_names(c(unname(split_labels), "Forest (riparian)")), \(h) sum(nmds_counts$As_plotted[nmds_counts$Class == h]))
 # One phrase per overlap that holds any species, e.g. '2 inside both the pasture and live fence ellipses'
 nmds_shared_text <- nmds_counts %>%
   filter(str_detect(Class, fixed("+")), As_plotted > 0) %>%
@@ -383,7 +408,7 @@ nmds_wide_text <- nmds_outside %>%
 
 # Introduction
 
-Silvopastoral systems, which combine trees and shrubs with pasture, are promoted in Colombia as a way to make cattle ranching more productive while retaining biodiversity. This report summarizes recent results on how bird occupancy and community composition in two types of silvopasture (live fences and dispersed trees) compare with those in conventional monoculture pasture and in forest. It has five goals: (1) to estimate how occupancy differs among monoculture pasture, live fences, dispersed trees, forest fragments and riparian forest; (2) to understand whether silvopasture in the surrounding landscape (within 300 m) raises occupancy in the local habitat (where birds were surveyed); (3) to ask how bird occupancy has changed over the `r years[2] - years[1]`-year study period, and whether some habitats retain their birds over time better than others; (4) to describe how community composition differs among habitats; and (5) to identify which types of species benefit from silvopasture, using their functional traits.
+Silvopastoral systems, which combine trees and shrubs with pasture, are promoted in Colombia as a way to make cattle ranching more productive while retaining biodiversity. This report summarizes recent results on how bird occupancy and community composition in two types of silvopasture (live fences and dispersed trees) compare with those in conventional monoculture pasture and in forest. It has five goals: (1) to estimate how occupancy differs among monoculture pasture, live fences, dispersed trees, non-riparian and riparian forest; (2) to understand whether silvopasture in the surrounding landscape (within 300 m) raises occupancy in the local habitat (where birds were surveyed); (3) to ask how bird occupancy has changed over the `r years[2] - years[1]`-year study period, and whether some habitats retain their birds over time better than others; (4) to describe how community composition differs among habitats; and (5) to identify which types of species benefit from silvopasture, using their functional traits.
 
 # Methods
 
@@ -433,9 +458,9 @@ I fit hierarchical multi-species occupancy models to all `r n_species` species d
 
 The base model includes every covariate that the study's causal diagram requires to estimate the effect of local habitat. Occupancy depends on habitat (pasture, live fences, dispersed trees, forest), annual precipitation, distance to the forest edge (separate slopes outside and inside forest), canopy-weighted silvopasture cover within 300 m, forest cover within 300 m, canopy cover and woody canopy height within 1.5 km (plus their interaction) and survey date. A spatial random effect built from `r n_factors` latent spatial factors links nearby locations. Detection depends on whether the point is in forest, the start time of the point count, the probability of breeding activity on the survey date, the day of the survey, and a random effect of observer team in each year group.
 
-The habitat, time, community-composition and trait results, and the habitat-averaged response to surrounding silvopasture, all come from the base model with a habitat-by-survey-date interaction added, so its habitat contrasts are those at the mean survey date. The per-habitat response to surrounding silvopasture (goal 2) uses a second model, the habitat-conversion model, which lets the effects of precipitation, canopy cover within 1.5 km and silvopasture cover within 300 m differ by habitat; only its silvopasture-cover interaction is reported here. It was fit to `r n_species_conv` species on an earlier version of the inputs and priors, and will be refit on the current ones.
+The habitat contrasts (@fig-habitat) come from the base model with forest points split into non-riparian and riparian forest by the riparian label recorded in the field (the riparian-split model; additive, with no habitat interactions). The species-level, time, community-composition and trait results, and the habitat-averaged response to surrounding silvopasture, come from the base model with a habitat-by-survey-date interaction added and forest not split (the habitat-by-survey-date model), so its habitat contrasts are those at the mean survey date. The per-habitat response to surrounding silvopasture (goal 2) uses a third model, the habitat-conversion model, which lets the effects of precipitation, canopy cover within 1.5 km and silvopasture cover within 300 m differ by habitat; only its silvopasture-cover interaction is reported here. It was fit to `r n_species_conv` species on an earlier version of the inputs and priors, and will be refit on the current ones.
 
-I fit both models in a Bayesian framework with the spOccupancy R package: `r mcmc[["n.chains"]]` chains of `r format(mcmc[["n.samples"]], big.mark = ",")` iterations each, discarding the first `r format(mcmc[["n.burn"]], big.mark = ",")` as burn-in and keeping every `r scales::ordinal(mcmc[["n.thin"]])` draw, for `r format(draws_per_model, big.mark = ",")` posterior draws per model. In the habitat-by-survey-date model, every community-level parameter had Rhat ≤ `r sprintf("%.2f", max(rhat_271[rhat_271 < 1.1]))` except the community-level occupancy and detection intercepts (Rhat `r sprintf("%.2f", rhat_271_high[["beta.comm1"]])` and `r sprintf("%.2f", rhat_271_high[["alpha.comm1"]])`), so the level of its predicted occupancy is less certain than its slopes and contrasts. In the habitat-conversion model, the community-level silvopasture-cover terms had not fully converged (Rhat up to `r sprintf("%.2f", max(rhat_conv_ssp))`). I report effects as posterior means with 95% credible intervals (CrI) on the logit (log-odds) scale, with the posterior probability that the effect is positive, P(\>0).
+I fit all three models in a Bayesian framework with the spOccupancy R package: `r mcmc[["n.chains"]]` chains of `r format(mcmc[["n.samples"]], big.mark = ",")` iterations each, discarding the first `r format(mcmc[["n.burn"]], big.mark = ",")` as burn-in and keeping every `r scales::ordinal(mcmc[["n.thin"]])` draw, for `r format(draws_per_model, big.mark = ",")` posterior draws per model. In the habitat-by-survey-date model, every community-level parameter had Rhat ≤ `r sprintf("%.2f", max(rhat_271[rhat_271 < 1.1]))` except the community-level occupancy and detection intercepts (Rhat `r sprintf("%.2f", rhat_271_high[["beta.comm1"]])` and `r sprintf("%.2f", rhat_271_high[["alpha.comm1"]])`), so the level of its predicted occupancy is less certain than its slopes and contrasts. In the riparian-split model, every community-level parameter had Rhat ≤ `r sprintf("%.2f", max(rhat_rip[rhat_rip < 1.1]))` except the community-level mean of the slope on canopy cover within 1.5 km (Rhat `r sprintf("%.2f", rhat_rip_high)`), a covariate the habitat contrasts adjust for. In the habitat-conversion model, the community-level silvopasture-cover terms had not fully converged (Rhat up to `r sprintf("%.2f", max(rhat_conv_ssp))`). I report effects as posterior means with 95% credible intervals (CrI) on the logit (log-odds) scale, with the posterior probability that the effect is positive, P(\>0).
 
 ## Covariates from a causal diagram
 
@@ -466,7 +491,7 @@ include_graphics(file.path("../..", fig_paths["dag"]), error = FALSE)
 
 To compare community composition among habitats, I ordinated the bird communities with non-metric multidimensional scaling (NMDS; Bray-Curtis dissimilarity, three dimensions). The ordination uses the habitat-by-survey-date model's estimated presence or absence of every species at each surveyed location and period, so it accounts for differences in detection probability among species and surveys. It is repeated on `r length(draw_stress)` posterior draws to carry their uncertainty; `r n_nmds_kept` draws had interpretable solutions (stress between `r nmds_stress_limits[1]` and `r nmds_stress_limits[2]`), and the reference solution had a stress of `r sprintf("%.2f", nmds$nmds_ref$stress)`.
 
-To estimate what share of the forest bird community silvopasture supports, I took the `r sum(forest_sp)` forest specialists, species whose forest specialization score (the 1/rank-weighted share of wooded habitats among the habitats BIRDBASE lists for the species) exceeds `r paste0(forest_spec_min, if (n_spec_missing > 0) paste0(" (", n_spec_missing, " species lack the trait)") else "")`, and, within each posterior draw, divided their summed predicted occupancy probability in each silvopasture type by their summed occupancy probability in forest, under the same conditions as @fig-habitat. This ratio is the expected number of these forest species at a silvopasture location as a share of that at a forest location.
+To estimate what share of the forest bird community silvopasture supports, I took the `r sum(forest_sp)` forest specialists, species whose forest specialization score (the 1/rank-weighted share of wooded habitats among the habitats BIRDBASE lists for the species) exceeds `r paste0(forest_spec_min, if (n_spec_missing > 0) paste0(" (", n_spec_missing, " species lack the trait)") else "")`, and, within each posterior draw, divided their summed predicted occupancy probability in each silvopasture type by their summed occupancy probability in forest, from the habitat-by-survey-date model at the reference conditions of @fig-habitat. This ratio is the expected number of these forest species at a silvopasture location as a share of that at a forest location.
 
 ## Trait models
 
@@ -482,18 +507,18 @@ Understory insectivores were modeled separately at forest points only, with a mo
 
 ## Occupancy in pasture, silvopasture and forest
 
-Community-level occupancy was higher in both silvopasture types than in monoculture pasture. At the mean survey date, the community-level mean effect relative to pasture was `r fmt_cip(lf_vs_pasture)` for live fences, `r fmt_cip(dt_vs_pasture)` for dispersed trees and `r fmt_cip(forest_vs_pasture)` for forest. Both silvopasture types were below forest (live fences minus forest: `r fmt_in(lf_vs_forest)`; dispersed trees minus forest: `r fmt_in(dt_vs_forest)`). Live fences did not clearly differ from dispersed trees (live fences minus dispersed trees: `r fmt_in(lf_vs_dt)`; P(\>0) = `r fmt_p(lf_vs_dt)`). On the probability scale, the mean predicted occupancy across species was `r fmt_ci(occ_split$Pasture)` in pasture, `r fmt_ci(occ_split$Live_fence)` in live fences, `r fmt_ci(occ_split$Dispersed_trees)` in dispersed trees and `r fmt_ci(occ_split$Forest)` in forest (@fig-habitat).
+Community-level occupancy was higher in both silvopasture types than in monoculture pasture, and highest in forest (@fig-habitat). In the riparian-split model, the community-level mean effect relative to pasture was `r fmt_cip(lf_vs_pasture)` for live fences, `r fmt_cip(dt_vs_pasture)` for dispersed trees, `r fmt_cip(forest_vs_pasture)` for non-riparian forest and `r fmt_cip(riparian_vs_pasture)` for riparian forest. Both silvopasture types were below non-riparian forest (live fences minus non-riparian forest: `r fmt_in(lf_vs_forest)`; dispersed trees minus non-riparian forest: `r fmt_in(dt_vs_forest)`). Live fences tended to exceed dispersed trees, although the 95% CrI included zero (live fences minus dispersed trees: `r fmt_in(lf_vs_dt)`; P(\>0) = `r fmt_p(lf_vs_dt)`), and riparian forest likewise tended to exceed non-riparian forest (riparian forest minus non-riparian forest: `r fmt_in(riparian_vs_forest)`; P(\>0) = `r fmt_p(riparian_vs_forest)`). On the probability scale, the mean predicted occupancy across species was `r fmt_ci(occ_split$Pasture)` in pasture, `r fmt_ci(occ_split$Live_fence)` in live fences, `r fmt_ci(occ_split$Dispersed_trees)` in dispersed trees, `r fmt_ci(occ_split$Forest)` in non-riparian forest and `r fmt_ci(occ_split$Riparian)` in riparian forest. The habitat-by-survey-date model, from which the remaining results come, gives similar silvopasture contrasts at the mean survey date (live fences relative to pasture: `r fmt_in(lf_vs_pasture_time)`; dispersed trees: `r fmt_in(dt_vs_pasture_time)`).
 
-The among-species variance of the habitat effect was far smaller for live fences than for dispersed trees (posterior medians `r sprintf('%.2f', split_tau_median[["Habitat_splitLive_fence"]])` and `r sprintf('%.2f', split_tau_median[["Habitat_splitDispersed_trees"]])`), but this difference is probably statistical rather than biological. Live-fence locations lie in the driest parts of the study area, with the lowest woody canopy within 1.5 km, and differ from pasture locations in both more than dispersed-tree locations do (mean standardized annual precipitation `r sprintf('%.2f', cov_by_hab["Tot_prec", "Live_fence"])` in live fences, `r sprintf('%.2f', cov_by_hab["Tot_prec", "Dispersed_trees"])` in dispersed trees and `r sprintf('%.2f', cov_by_hab["Tot_prec", "Pastizales"])` in pasture; woody canopy height `r sprintf('%.2f', cov_by_hab["Height_h1500", "Live_fence"])`, `r sprintf('%.2f', cov_by_hab["Height_h1500", "Dispersed_trees"])` and `r sprintf('%.2f', cov_by_hab["Height_h1500", "Pastizales"])`). Both habitat coefficients are contrasts with pasture, so the species' own precipitation and canopy-height slopes absorb most of their differences between live fences and pasture, leaving little for the live-fence coefficient, whereas more of the dispersed-tree contrast remains in its coefficient. With every covariate at its observed values, the predicted difference from pasture varied about as much among species for live fences as for dispersed trees (among-species SD of the posterior-mean logit-scale difference `r sprintf('%.2f', sd_total[["Live_fence"]])` vs. `r sprintf('%.2f', sd_total[["Dispersed_trees"]])`), whereas the habitat coefficients alone did not (`r sprintf('%.2f', sd_coef[["Live_fence"]])` vs. `r sprintf('%.2f', sd_coef[["Dispersed_trees"]])`). The live-fence coefficient thus estimates a near-uniform shift, and each species' estimate stays close to the community mean. Comparing the two types species by species, `r lean_dt$n` species were more likely to occupy dispersed trees than live fences (posterior probability of higher occupancy in dispersed trees of at least `r split_p_strong`)`r if (lean_dt$n > 0) paste0(": ", lean_dt$text) else ""`. Another `r lean_lf$n` were more likely to occupy live fences`r if (lean_lf$n > 0) paste0(": ", lean_lf$text) else ""`. An asterisk marks the species whose 95% CrI of the difference excluded zero.
+In the habitat-by-survey-date model, the among-species variance of the habitat effect was far smaller for live fences than for dispersed trees (posterior medians `r sprintf('%.2f', split_tau_median[["Habitat_splitLive_fence"]])` and `r sprintf('%.2f', split_tau_median[["Habitat_splitDispersed_trees"]])`), but this difference is probably statistical rather than biological. Live-fence locations lie in the driest parts of the study area, with the lowest woody canopy within 1.5 km, and differ from pasture locations in both more than dispersed-tree locations do (mean standardized annual precipitation `r sprintf('%.2f', cov_by_hab["Tot_prec", "Live_fence"])` in live fences, `r sprintf('%.2f', cov_by_hab["Tot_prec", "Dispersed_trees"])` in dispersed trees and `r sprintf('%.2f', cov_by_hab["Tot_prec", "Pastizales"])` in pasture; woody canopy height `r sprintf('%.2f', cov_by_hab["Height_h1500", "Live_fence"])`, `r sprintf('%.2f', cov_by_hab["Height_h1500", "Dispersed_trees"])` and `r sprintf('%.2f', cov_by_hab["Height_h1500", "Pastizales"])`). Both habitat coefficients are contrasts with pasture, so the species' own precipitation and canopy-height slopes absorb most of their differences between live fences and pasture, leaving little for the live-fence coefficient, whereas more of the dispersed-tree contrast remains in its coefficient. With every covariate at its observed values, the predicted difference from pasture varied about as much among species for live fences as for dispersed trees (among-species SD of the posterior-mean logit-scale difference `r sprintf('%.2f', sd_total[["Live_fence"]])` vs. `r sprintf('%.2f', sd_total[["Dispersed_trees"]])`), whereas the habitat coefficients alone did not (`r sprintf('%.2f', sd_coef[["Live_fence"]])` vs. `r sprintf('%.2f', sd_coef[["Dispersed_trees"]])`). The live-fence coefficient thus estimates a near-uniform shift, and each species' estimate stays close to the community mean. Comparing the two types species by species, `r lean_dt$n` species were more likely to occupy dispersed trees than live fences (posterior probability of higher occupancy in dispersed trees of at least `r split_p_strong`)`r if (lean_dt$n > 0) paste0(": ", lean_dt$text) else ""`. Another `r lean_lf$n` were more likely to occupy live fences`r if (lean_lf$n > 0) paste0(": ", lean_lf$text) else ""`. An asterisk marks the species whose 95% CrI of the difference excluded zero.
 
 ```{r}
 #| label: fig-habitat
-#| fig-cap: !expr paste0("Mean predicted occupancy probability across bird species in monoculture pasture, the two silvopasture types (live fences and dispersed trees) and forest, from the habitat-by-survey-date model fit to all ", n_species, " species, at the mean survey date. Colored points are posterior medians and bars are 95% credible intervals of the mean across species of each species' predicted occupancy, with ", dist_ref_text, ", other covariates held at their means and the spatial effect at zero. Grey points are the posterior means of individual species.")
+#| fig-cap: !expr paste0("Mean predicted occupancy probability across bird species in monoculture pasture, the two silvopasture types (live fences and dispersed trees), non-riparian forest ('Forest') and riparian forest ('Forest (riparian)'), from the riparian-split model fit to all ", n_species, " species. Colored points are posterior medians and bars are 95% credible intervals of the mean across species of each species' predicted occupancy, with ", dist_ref_text, " (riparian forest at the same depth), other covariates held at their means and the spatial effect at zero. Grey points are the posterior means of individual species.")
 #| out-width: "85%"
 include_graphics(file.path("../..", fig_paths["habitat"]), error = FALSE)
 ```
 
-Species-level effects varied around these community means. The 95% CrI of the effect relative to pasture lay entirely above zero for `r n_sp_pos[["Live_fence"]]` of `r n_species` species in live fences and `r n_sp_pos[["Dispersed_trees"]]` in dispersed trees, and entirely below zero for `r n_sp_neg[["Live_fence"]]` and `r n_sp_neg[["Dispersed_trees"]]`, respectively; because the live-fence variance is so small, the live-fence intervals mostly repeat the community mean rather than each species' own data.
+Species-level effects in the habitat-by-survey-date model varied around its community means. The 95% CrI of the effect relative to pasture lay entirely above zero for `r n_sp_pos[["Live_fence"]]` of `r n_species` species in live fences and `r n_sp_pos[["Dispersed_trees"]]` in dispersed trees, and entirely below zero for `r n_sp_neg[["Live_fence"]]` and `r n_sp_neg[["Dispersed_trees"]]`, respectively; because the live-fence variance is so small, the live-fence intervals mostly repeat the community mean rather than each species' own data.
 
 ## Does silvopasture in the surrounding landscape raise local occupancy?
 
@@ -525,11 +550,11 @@ include_graphics(file.path("../..", fig_paths["time"]), error = FALSE)
 
 ## Community composition
 
-Communities differed in composition among the four habitats, which were ordered along the first axis from pasture through live fences and dispersed trees to forest; live-fence communities overlapped pasture more than dispersed-tree communities did (@fig-nmds). When the ellipses in @fig-nmds are enlarged to `r nmds_wide_scale` SD (not shown), `r n_outside_in` of the `r n_sp_none` species that are currently outside all four ellipses fall within at least one habitat's ellipse: `r knitr::combine_words(nmds_wide_text)`.
+Communities differed in composition among the habitats, which were ordered along the first axis from pasture through live fences and dispersed trees to forest; live-fence communities overlapped pasture more than dispersed-tree communities did, and riparian-forest communities overlapped those of non-riparian forest (@fig-nmds). When the ellipses in @fig-nmds are enlarged to `r nmds_wide_scale` SD (not shown), `r n_outside_in` of the `r n_sp_none` species that are currently outside all five ellipses fall within at least one habitat's ellipse: `r knitr::combine_words(nmds_wide_text)`.
 
 ```{r}
 #| label: fig-nmds
-#| fig-cap: !expr paste0("Non-metric multidimensional scaling (NMDS; Bray-Curtis dissimilarity, three dimensions, first two shown) of bird communities at each surveyed location and period, colored by habitat, from the habitat-by-survey-date model fit to all ", n_species, " species. Ellipses show one standard deviation of location scores for each habitat, drawn for each of the ", n_nmds_kept, " retained posterior draws after aligning each draw's ordination to a reference solution by Procrustes rotation. Crosses represent the expanded weighted averages of the scores of the locations where each species is estimated to be present; larger crosses mark the pictured species. Of the ", sum(nmds_counts$As_plotted), " species, ", n_sp_only["Pasture"], " lie only inside the pasture ellipse, ", n_sp_only["Live fence"], " only inside the live-fence ellipse, ", n_sp_only["Dispersed trees"], " only inside the dispersed-tree ellipse and ", n_sp_only["Forest"], " only inside the forest ellipse; ", if (length(nmds_shared_text) > 0) paste0(knitr::combine_words(nmds_shared_text), ", and ") else "", n_sp_none, " outside all four.")
+#| fig-cap: !expr paste0("Non-metric multidimensional scaling (NMDS; Bray-Curtis dissimilarity, three dimensions, first two shown) of bird communities at each surveyed location and period, colored by habitat (forest points split into non-riparian forest ('Forest') and riparian forest ('Forest (riparian)') by the field label; the split does not change the ordination), from the habitat-by-survey-date model fit to all ", n_species, " species. Ellipses show one standard deviation of location scores for each habitat, drawn for each of the ", n_nmds_kept, " retained posterior draws after aligning each draw's ordination to a reference solution by Procrustes rotation. Crosses represent the expanded weighted averages of the scores of the locations where each species is estimated to be present; larger crosses mark the pictured species. Of the ", sum(nmds_counts$As_plotted), " species, ", n_sp_only["Pasture"], " lie only inside the pasture ellipse, ", n_sp_only["Live fence"], " only inside the live-fence ellipse, ", n_sp_only["Dispersed trees"], " only inside the dispersed-tree ellipse, ", n_sp_only["Forest"], " only inside the non-riparian forest ellipse and ", n_sp_only["Forest (riparian)"], " only inside the riparian forest ellipse; ", if (length(nmds_shared_text) > 0) paste0(knitr::combine_words(nmds_shared_text), ", and ") else "", n_sp_none, " outside all five.")
 #| out-width: "100%"
 include_graphics(file.path("../..", fig_paths["nmds"]), error = FALSE)
 ```
@@ -561,7 +586,7 @@ Silvopasture around forest points did not clearly change understory insectivore 
 
 # Discussion
 
-- **Silvopasture supports more birds than monoculture pasture, but fewer than forest.** Live fences and dispersed trees did not clearly differ from each other. One explanation is that silvopasture is intermediate between pasture and forest in habitat structure and resources.
+- **Silvopasture supports more birds than monoculture pasture, but fewer than forest.** Live fences tended to support slightly more birds than dispersed trees, but the 95% credible interval of the difference included zero. Riparian forest tended to support more birds than non-riparian forest, although the riparian label is incomplete (see Caveats). One explanation is that silvopasture is intermediate between pasture and forest in habitat structure and resources.
 - **Whether species respond more variably to dispersed trees than to live fences is unresolved.** The live-fence effect's small among-species variance probably reflects live fences' concentration in the driest, lowest-canopy parts of the study area (more so than dispersed trees), not a uniform response of the birds.
 - **No clear evidence that silvopasture nearby (within 300 m) raises local occupancy.** The slope on surrounding silvopasture cover was close to zero in every habitat, and close to zero when shared by all habitats.
 - **In the all-species model, occupancy rose over time in pasture, live fences and forest, but not in dispersed trees.** This is the opposite of what an extinction debt from past deforestation would produce, and may reflect colonization as habitat amount and quality increase (e.g., through reforestation). The earlier, opposite trend in pasture came from the older inputs, not from the smaller species set or the variance priors.

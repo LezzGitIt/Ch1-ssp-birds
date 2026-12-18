@@ -47,11 +47,11 @@ plot_specs <- tribble(
 )
 ## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts and the silvopasture canopy within 300 m (additive: one curve, averaged over habitats), the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
 ## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
-Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time"))
-Lc2711_models <- c("time")
+Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits", rip = "add_split_rip_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time", "rip"))
+Lc2711_models <- c("time", "rip")
 Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag, slim_ok = TRUE)) else character(0)
 # Figure tags carry the species count, so the two species sets' figures sit side by side
-Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
+Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year", rip = "add_split_rip") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
 Lc2711_specs <- tribble(
   ~fit,          ~focal_cont,   ~focal_cat,
   "base",        NA,            "Habitat_split",
@@ -61,6 +61,8 @@ Lc2711_specs <- tribble(
   "time",        NA,            "Habitat_split",
   # Surrounding silvopasture averaged over habitats (additive term), beside the habitat-conversion model's per-habitat curves in the preliminary report (2026-12-16)
   "time",        current_fits[[Species_set]]$ssp_cov, NA,
+  # Habitat contrasts with forest split into non-riparian and riparian forest (additive base model, 2026-12-16)
+  "rip",         NA,            "Habitat_split_rip",
   "conversion",  NA,           "Habitat_split",
   "conversion",  "Cover_h1500", "Habitat_split",
   "conversion",  current_fits[[Species_set]]$ssp_cov, "Habitat_split",
@@ -74,7 +76,7 @@ if (Run_set == "lc2711") plot_specs <- Lc2711_specs
 Ssp_canopy_path <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
 # Figures go to a subfolder of Fig_root by model family (the land-cover-corrected fits one level further down, by species set): the habitat-conversion model the scenarios use, the earlier scale-of-effect fits, and (any tag not listed) the hinge-coded model set with its multi-panel figures
 Fig_root <- "Figures/Marginal_effects"
-Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(file.path(c("Habitat_conversion", "Base_model", "Base_model"), paste0(Species_set, "spp")), Lc2711_tags[c("conversion", "base", "time")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
+Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(file.path(c("Habitat_conversion", "Base_model", "Base_model", "Base_model"), paste0(Species_set, "spp")), Lc2711_tags[c("conversion", "base", "time", "rip")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
 Hinge_dir <- file.path(Fig_root, "Hinge_models")
 walk(file.path(Fig_root, unique(c(Fig_subdirs, "Hinge_models"))), \(d) dir.create(d, showWarnings = FALSE, recursive = TRUE))
 # Ring cover, woody canopy height and mean survey date per surveyed row (written by the scale-of-effect script), for the scale-of-effect fits, and the radius their terms use
@@ -109,9 +111,10 @@ Ref_open_m <- 100
 hinge_ref_m <- c(Dist_open = Ref_open_m, Dist_inside = NA)
 
 # Display names and colours (same palette as the NMDS figure)
-level_labels <- c(Pastizales = "Pasture", Ssp = "Silvopasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest", N = "Not in forest", Y = "In forest")
+level_labels <- c(Pastizales = "Pasture", Ssp = "Silvopasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest", Riparian = "Forest (riparian)", N = "Not in forest", Y = "In forest")
 # The two silvopasture types as a light (live fence) and a dark (dispersed trees) shade of the silvopasture purple
-level_colors <- c(Pasture = "#eda100", Silvopasture = "#6250d6", `Live fence` = "#a294f0", `Dispersed trees` = "#3d2a9e", Forest = "#008300")
+# Riparian forest in sky blue (Okabe-Ito), apart from the forest green and the silvopasture purples
+level_colors <- c(Pasture = "#eda100", Silvopasture = "#6250d6", `Live fence` = "#a294f0", `Dispersed trees` = "#3d2a9e", Forest = "#008300", `Forest (riparian)` = "#56B4E9")
 axis_labels <- c(
   Dist_forest = "Distance to forest edge (m; negative = inside forest)", Tot_prec = "Annual precipitation (mm)",
   Year1 = "Year", Survey_date = "Year", Year_cont = "Year", ssp = "Silvopasture within 300 m (%)", Ssp_cw = "Silvopasture canopy within 300 m (%)", Ssp_cw_ring = "Silvopasture canopy 50-300 m from the point (%)", Canopy_cover = "Forest cover within 1 km (%)", Cover_h1500 = "Canopy cover within 1.5 km (%)",
@@ -146,6 +149,8 @@ if (response == "occupancy") {
   covs$Forest_300 <- (Forest_raw - mean(Forest_raw)) / sd(Forest_raw)
   # Riparian forest indicator (1 at riparian forest points, 0 elsewhere), as in the habitat-conversion fits
   covs$Riparian <- riparian_forest(covs$Habitat, covs$Id_survey, Lsm_path, Site_covs_path)
+  # Habitat with silvopasture split by type and riparian forest as its own level, as in spOccupancy_temporal.R
+  covs$Habitat_split_rip <- factor(if_else(covs$Riparian == 1, "Riparian", as.character(covs$Habitat_split)), levels = c(levels(covs$Habitat_split), "Riparian"))
   # Canopy-weighted silvopasture within 300 m (Ssp_cw) and in the ring from 50 to 300 m (Ssp_cw_ring), scaled over the surveyed location-periods as in the fits, with their means and SDs added to the scaling table
   Ssp_cw_raw <- tibble(Id_survey = as.character(covs$Id_survey), Year_grp = as.character(covs$Year_grp)) %>%
     left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Ssp_cw, Ssp_cw_ring), by = c("Id_survey", "Year_grp"), relationship = "many-to-one") %>%

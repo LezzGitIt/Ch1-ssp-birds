@@ -47,7 +47,11 @@ gradient_signs_97 <- c(Forest_300 = 1, Tot_prec = 1, Height_h1500 = 1)
 # Habitat grouping: "Habitat" (pasture / silvopasture / forest) or "Habitat_split" (silvopasture split into live fence and dispersed trees, for fits with that term), one ellipse per group
 habitat_var <- "Habitat_split"
 # Habitat palette, gold / violet / green, chosen 2026-11-07 because blue and green looked too similar; validated with the dataviz skill (all-pairs colour-blind separation 16, normal vision 30); the split shows the two silvopasture types as a light (live fence) and a dark (dispersed trees) shade of the silvopasture purple
-habitat_colors <- if (habitat_var == "Habitat_split") c(Pasture = "#eda100", `Live fence` = "#a294f0", `Dispersed trees` = "#3d2a9e", Forest = "#008300") else c(Pasture = "#eda100", Silvopasture = "#6250d6", Forest = "#008300")
+# Riparian forest as its own group (forest locations labeled riparian in the wrangling repo's site table, sky blue as in the marginal-effects figures), applied after the ordination, which it does not change; the landscape-metrics table maps survey IDs to location codes
+split_riparian <- TRUE
+Lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
+Site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
+habitat_colors <- if (habitat_var == "Habitat_split") c(Pasture = "#eda100", `Live fence` = "#a294f0", `Dispersed trees` = "#3d2a9e", Forest = "#008300", if (split_riparian) c(`Forest (riparian)` = "#56B4E9")) else c(Pasture = "#eda100", Silvopasture = "#6250d6", Forest = "#008300")
 
 # Ellipse level - NULL = plain, unscaled SD ellipse (the standard "ellipses based on the SD of
 # point scores" convention - a dispersion marker, not a coverage claim; points falling outside
@@ -247,6 +251,15 @@ others_vs_ssp <- colMeans(site_mean[!is_ssp, , drop = FALSE]) - colMeans(site_me
 if (which.max(abs(forest_vs_pasture)) != 1 || abs(others_vs_ssp[2]) < 0.05) stop("NMDS axes no longer match the 97-species layout (forest minus pasture centroid by axis: ", paste(round(forest_vs_pasture, 2), collapse = ", "), "; non-silvopasture minus silvopasture on NMDS2: ", round(others_vs_ssp[2], 2), "), so set axis_signs by hand after looking at the ordination")
 axis_signs <- c(sign(forest_vs_pasture[1]), sign(others_vs_ssp[2]), rep(1, nmds_k - 2))
 aligned <- map(aligned, \(a) map(a, \(m) sweep(m, 2, axis_signs, `*`)))
+# Riparian forest relabeled only now, so the axis signing above still compares all forest with pasture
+if (split_riparian) {
+  # The multi-season sites are the stacked list's location codes (Id_survey_no_dc), so the label is looked up through the stacked rows' survey IDs, as in the fitting script
+  stacked_oc <- as_tibble(readRDS(paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Species_set, "_", current_fits[[Species_set]]$data_tag, ".rds"))$occ.covs)
+  riparian_sites <- stacked_oc %>% mutate(Riparian = riparian_forest(Habitat, Id_survey, Lsm_path, Site_covs_path)) %>% summarise(Riparian = max(Riparian), .by = Id_survey_no_dc) %>% filter(Riparian == 1) %>% pull(Id_survey_no_dc) %>% as.character()
+  is_riparian <- site_meta$Habitat == "Forest" & site_meta$Id_survey %in% riparian_sites
+  site_meta$Habitat[is_riparian] <- "Forest (riparian)"
+  cat("Riparian forest location-periods:", sum(is_riparian), "of", sum(site_meta$Habitat %in% c("Forest", "Forest (riparian)")), "forest location-periods\n")
+}
 
 # Per-draw aligned site scores, for the K thin ellipses
 draw_scores <- imap(aligned, function(a, i) {

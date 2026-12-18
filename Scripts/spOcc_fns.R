@@ -577,8 +577,9 @@ make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, 
   }
   # Non-focal hinge distance terms at each habitat's reference (metres, scaled by the distance SD): open habitats at the shared distance outside forest, forest at its reference depth; each term is 0 on the other side of the edge; a model with only one of the two terms (e.g. no depth inside forest) sets just that one
   if (!is.null(settings$hinge_ref_m) && any(c("Dist_open", "Dist_inside") %in% names(held))) {
-    hab_var <- intersect(c(focal_cat, "Habitat_split", "Habitat"), names(pred_df))[1]
-    in_forest <- as.character(pred_df[[hab_var]]) == "Bosque"
+    hab_var <- intersect(c(focal_cat, "Habitat_split_rip", "Habitat_split", "Habitat"), names(pred_df))[1]
+    # Riparian forest (habitat split with riparian forest as its own level) lies inside forest too
+    in_forest <- as.character(pred_df[[hab_var]]) %in% c("Bosque", "Riparian")
     dist_sd <- filter(scaling, Process == "occupancy", Covariate == "Dist_forest")$SD
     if ("Dist_open" %in% names(held)) pred_df$Dist_open <- if_else(in_forest, 0, settings$hinge_ref_m[["Dist_open"]] / dist_sd)
     if ("Dist_inside" %in% names(held)) pred_df$Dist_inside <- if_else(in_forest, settings$hinge_ref_m[["Dist_inside"]] / dist_sd, 0)
