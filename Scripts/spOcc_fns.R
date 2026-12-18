@@ -132,6 +132,20 @@ copy_to_bring_back <- function(paths, bring_back_dir = "Derived/Remote_transfer/
   invisible(file.copy(paths[!missing], dest, overwrite = TRUE, copy.date = TRUE))
 }
 
+# Run code while also writing its console output (spOccupancy's batch progress), messages, warnings and errors to a log file, timestamped at start and end, so a remote background job can be followed or checked after the RStudio window or Background Jobs pane is closed (open the log in RStudio or with Get-Content -Wait); output still shows in the console; returns the code's value
+with_job_log <- function(code, log_path) {
+  dir.create(dirname(log_path), recursive = TRUE, showWarnings = FALSE)
+  log_con <- file(log_path, open = "a")
+  stamp <- \(text) cat(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), text, "\n", file = log_con)
+  sink(log_con, split = TRUE)
+  on.exit({ sink(); stamp("Ended"); close(log_con) }, add = TRUE)
+  stamp(paste("Started in process", Sys.getpid()))
+  withCallingHandlers(code,
+    message = \(m) cat(conditionMessage(m), file = log_con),
+    warning = \(w) stamp(paste("Warning:", conditionMessage(w))),
+    error = \(e) stamp(paste("Error:", conditionMessage(e))))
+}
+
 # Condense a fitted multi-species model (object or .rds path) into a small list holding everything the model log (spOcc_model_notes.xlsx) records, plus the community-level draws, so a fit made on another machine can be logged and its community effects explored without moving the multi-GB fit; saved as an .rds when save_path is given (default for a path input: the fit's name with a _summary suffix)
 # gof_draws: number of posterior draws the goodness-of-fit check uses, drawn at random (gof_seed) from all chains; NULL uses every draw
 summarize_fit <- function(fit, save_path = NULL, gof = FALSE, gof_draws = 200, gof_seed = 1){
