@@ -104,6 +104,9 @@ marginalize_over <- "Habitat_split"
 shared_range_conts <- "Year_wthin_farm"
 # In-figure caption giving the model tag and plotting conventions; FALSE for figures captioned elsewhere, e.g. in a report
 show_caption <- FALSE
+# Larger axis and legend text (points) for the figures the preliminary report joins side by side as its time figure
+large_text_models <- "time_farm"
+large_text_size <- 16
 
 pred_n <- 200
 ci_level <- 0.95
@@ -188,7 +191,9 @@ plot_settings <- list(
 )
 # NA in plot_specs means no focal variable of that kind
 marginal_plots <- pmap(plot_specs, \(model_tag, Occ_mod_path, focal_cont, focal_cat) {
-  make_marginal_plot(Occ_mod_path, model_tag, if (is.na(focal_cont)) NULL else focal_cont, if (is.na(focal_cat)) NULL else focal_cat, covs, scaling, response, if (is.na(focal_cat) && focal_cont %in% marginalize_conts) modifyList(plot_settings, list(marginalize_cat = marginalize_over, marginalize_shared_range = focal_cont %in% shared_range_conts)) else plot_settings, file.path(Fig_root, Fig_subdirs[model_tag] %|% "Hinge_models"))
+  settings <- if (is.na(focal_cat) && focal_cont %in% marginalize_conts) modifyList(plot_settings, list(marginalize_cat = marginalize_over, marginalize_shared_range = focal_cont %in% shared_range_conts)) else plot_settings
+  if (model_tag %in% Lc2711_tags[large_text_models]) settings$text_size <- large_text_size
+  make_marginal_plot(Occ_mod_path, model_tag, if (is.na(focal_cont)) NULL else focal_cont, if (is.na(focal_cat)) NULL else focal_cat, covs, scaling, response, settings, file.path(Fig_root, Fig_subdirs[model_tag] %|% "Hinge_models"))
 }) |> set_names(plot_specs$model_tag)
 
 # Distance to the forest edge ----

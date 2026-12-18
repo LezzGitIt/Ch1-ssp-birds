@@ -673,7 +673,8 @@ make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, 
     if (settings$facet_by_cat) marginal_plot <- marginal_plot + facet_wrap(vars(.data[[cat_var]])) + theme(legend.position = "none")
     if (is.null(focal_cat)) marginal_plot <- marginal_plot + guides(color = "none", fill = "none")
   }
-  if (x_var %in% settings$integer_axes) marginal_plot <- marginal_plot + scale_x_continuous(breaks = \(lims) seq(ceiling(lims[1]), floor(lims[2]), by = 2))
+  # Breaks at multiples of 2, so 0 is labeled whenever it is in range (e.g. years from the farm's mean survey date)
+  if (x_var %in% settings$integer_axes) marginal_plot <- marginal_plot + scale_x_continuous(breaks = \(lims) seq(2 * ceiling(lims[1] / 2), floor(lims[2]), by = 2))
 
   y_lab <- if (is.null(Occ_mod$sp.names)) c(occupancy = "Occupancy probability", detection = "Detection probability")[[response]] else c(occupancy = "Mean occupancy across species", detection = "Mean detection across species")[[response]]
   has_re <- isTRUE(Occ_mod[[c(occupancy = "muRE", detection = "pRE")[[response]]]])
@@ -684,6 +685,8 @@ make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, 
     labs(x = if (is.null(focal_cont)) NULL else settings$axis_labels[x_var] %|% x_var, y = y_lab, color = NULL, fill = NULL, caption = if (settings$show_caption) str_wrap(caption, 110) else NULL) +
     theme(plot.caption = element_text(hjust = 0))
 
+  # Optional larger axis and legend text (points), for panels a report shrinks to sit side by side
+  if (!is.null(settings$text_size)) marginal_plot <- marginal_plot + theme(axis.text = element_text(size = settings$text_size), axis.title = element_text(size = settings$text_size + 2), legend.text = element_text(size = settings$text_size), legend.title = element_text(size = settings$text_size + 2))
   out_file <- paste0(out_dir, "/marginal_", paste(c(model_tag, tolower(c(focal_cat, focal_cont))), collapse = "_"), if (settings$facet_by_cat) "_facet" else "", ".png")
   ggsave(out_file, marginal_plot, width = 8, height = 5.5, bg = "white")
   print(marginal_plot)
