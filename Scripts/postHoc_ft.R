@@ -42,7 +42,7 @@ msOcc_l_path <- paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Specie
 # Species' habitat effects regressed on traits: each silvopasture type (live fence, dispersed trees) vs pasture and vs forest, each on the logit scale within each draw (user, 2026-11-28: the two types separately)
 contrasts <- c("Lf_vs_pasture", "Dt_vs_pasture", "Lf_vs_forest", "Dt_vs_forest")
 ### Habitats compared at a distance to the forest edge each one's data support, as in the marginal-effects figures and the report: pasture and silvopasture at a shared distance outside forest, forest at its median depth inside forest
-# A silvopasture type vs pasture is that type's Habitat_split coefficient, as the open habitats share the reference distance and distance enters additively; a type vs forest is (its coefficient + Dist_open slope x reference distance) minus (Habitat_splitBosque + Dist_inside slope x reference depth), since the raw HabitatSsp minus HabitatBosque compares them at the forest edge, where no pasture point lies
+# A silvopasture type vs pasture is that type's Habitat_split coefficient minus pasture's, as the open habitats share the reference distance and distance enters additively; a type vs forest is (its coefficient + Dist_open slope x reference distance) minus (forest's coefficient + Dist_inside slope x reference depth), since the raw coefficient difference compares them at the forest edge, where no pasture point lies; the reference habitat's coefficient is 0, so the same contrasts come from a fit with pasture or forest as the reference (Meta_gradient rows 88 and 91)
 Ref_open_m <- 100
 # Trait attenuation: refit the trait models on nested species subsets, keeping species with at least each number of point-count visits with a detection (1 = every species), for every distinct subset down to the minimum number of species, for these contrasts
 run_attenuation <- TRUE
@@ -229,12 +229,15 @@ if (Fit_local) {
   # Rows correspond to the posterior MCMC samples and the columns correspond to species
   beta_draws <- as.data.frame(as.matrix(Occ_mod$beta.samples))
   species_draws <- function(term) beta_draws %>% select(starts_with(paste0(term, "-"))) %>% rename_with(~str_remove(., paste0(term, "-")))
-  forest_draws <- species_draws("Habitat_splitBosque") + species_draws("Dist_inside") * d_in
+  # A habitat's coefficient draws, 0 for the fit's reference habitat
+  habitat_draws <- function(level) if (any(startsWith(names(beta_draws), paste0("Habitat_split", level, "-")))) species_draws(paste0("Habitat_split", level)) else 0
+  pasture_draws <- habitat_draws("Pastizales")
+  forest_draws <- habitat_draws("Bosque") + species_draws("Dist_inside") * d_in
   y_draws_l <- list(
-    Lf_vs_pasture = species_draws("Habitat_splitLive_fence"),
-    Dt_vs_pasture = species_draws("Habitat_splitDispersed_trees"),
-    Lf_vs_forest = species_draws("Habitat_splitLive_fence") + species_draws("Dist_open") * d_open - forest_draws,
-    Dt_vs_forest = species_draws("Habitat_splitDispersed_trees") + species_draws("Dist_open") * d_open - forest_draws
+    Lf_vs_pasture = habitat_draws("Live_fence") - pasture_draws,
+    Dt_vs_pasture = habitat_draws("Dispersed_trees") - pasture_draws,
+    Lf_vs_forest = habitat_draws("Live_fence") + species_draws("Dist_open") * d_open - forest_draws,
+    Dt_vs_forest = habitat_draws("Dispersed_trees") + species_draws("Dist_open") * d_open - forest_draws
   )
 } else {
   y_draws_l <- Saved_draws$contrast_draws
