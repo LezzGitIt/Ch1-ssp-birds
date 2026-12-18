@@ -34,11 +34,14 @@ Wide_radii_m <- 20000
 Tall_canopy_m <- c(10, 15)
 ## Radii of the cover-by-woody-canopy-height fits ('h<radius>', user 2026-11-17): from 500 m, as silvopasture cover within 300 m (ssp) and the distance terms already describe the immediate surroundings, to 2.5 km, beyond which woody canopy height correlates ≥ 0.79 with ring cover; 3 and 5 km added (user, 2026-11-20) to find where the interaction can no longer be separated from cover (r 0.79 and 0.85)
 Height_fit_radii_m <- c(500, 1000, 1500, 2000, 2500, 3000, 5000)
+## Inner radius of the occupancy models' landscape canopy terms (user, 2026-12-16): their rings start at 300 m, beyond the 50-300 m ring of the silvopasture and forest-cover terms, so the scales do not overlap; the cross-radius diagnostics keep the 50 m inner radius
+Fit_ring_inner_m <- 300
 
 ## Outputs
 Rings_csv <- "Derived/Excels/Scale_of_effect/Canopy_rings_by_location.csv"
 Rings_wide_csv <- "Derived/Excels/Scale_of_effect/Canopy_rings_by_location_20km.csv"
 Height_rings_csv <- "Derived/Excels/Scale_of_effect/Canopy_height_rings_by_location.csv"
+Fit_rings_csv <- paste0("Derived/Excels/Scale_of_effect/Canopy_height_rings_by_location_inner", Fit_ring_inner_m, ".csv")
 Fit_covs_csv <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 Fig_dir <- "Figures/Scale_of_effect"
 
@@ -84,6 +87,36 @@ ring_means <- function(disc_sums, inner_m) {
     mutate(Canopy_cover_ring = round((sum - sum_inner) / (count - count_inner), 3)) %>%
     select(Id_survey_no_dc, Raster_year, Radius_m, Canopy_cover_ring) %>%
     arrange(Id_survey_no_dc, Raster_year, Radius_m)
+}
+# Cover and woody canopy height in rings from inner_m out to each of radii_m, per location x raster year, from each raster year's national cover and height maps cropped to window_m around that year's locations. Per pixel, cover share c (0-1) and height h (m); per disc, exactextractr's coverage-weighted sums of c, c x h and c x [h >= each of tall_m], differenced to rings. Woody canopy height = ring sum of c x h / ring sum of c (mean height weighted by each pixel's cover; undefined in a ring with no canopy); tall-canopy cover = ring sum of c x [h >= threshold] / ring cell count; ring cover = ring sum of c / ring cell count
+extract_height_rings <- function(locs, radii_m, inner_m, tall_m, national_dir, window_m) {
+  locs %>%
+    group_split(Raster_year) %>%
+    map(\(grp) {
+      pts <- terra::vect(grp, geom = c("Long", "Lat"), crs = "EPSG:4326")
+      window <- terra::buffer(pts, window_m)
+      cover_r <- terra::crop(terra::rast(file.path(national_dir, sprintf("WVCC/Colombia_WVCC_%d_50km.tif", grp$Raster_year[1]))), window, snap = "out") / 100
+      height_r <- terra::crop(terra::rast(file.path(national_dir, sprintf("WVCH/Colombia_WVCH_%d_50km.tif", grp$Raster_year[1]))), window, snap = "out") / 10
+      layers <- terra::rast(c(list(Cover = cover_r, Cover_height = cover_r * height_r), map(tall_m, \(m) cover_r * (height_r >= m)) %>% set_names(paste0("Tall_cover_", tall_m, "m"))))
+      map(sort(unique(c(inner_m, radii_m))), \(radius) {
+        exactextractr::exact_extract(layers, sf::st_as_sf(terra::buffer(pts, width = radius)), c("sum", "count"), progress = FALSE) %>%
+          select(starts_with("sum."), count = count.Cover) %>%
+          mutate(Id_survey_no_dc = grp$Id_survey_no_dc, Raster_year = grp$Raster_year, Radius_m = radius)
+      }) %>% list_rbind()
+    }) %>%
+    list_rbind() %>%
+    pivot_longer(c(starts_with("sum."), count), names_to = "Stat") %>%
+    mutate(value = value - value[Radius_m == inner_m], .by = c(Id_survey_no_dc, Raster_year, Stat)) %>%
+    filter(Radius_m != inner_m) %>%
+    pivot_wider(names_from = Stat) %>%
+    mutate(
+      Canopy_cover_check = sum.Cover / count,
+      Canopy_height_woody_ring = if_else(sum.Cover > 0, sum.Cover_height / sum.Cover, NA_real_),
+      across(starts_with("sum.Tall_cover_"), \(x) x / count)
+    ) %>%
+    rename_with(\(x) sprintf("%s_ring", sub("sum.", "", x, fixed = TRUE)), starts_with("sum.Tall_cover_")) %>%
+    select(Id_survey_no_dc, Raster_year, Radius_m, Canopy_cover_check, Canopy_height_woody_ring, starts_with("Tall_cover_")) %>%
+    mutate(across(-c(Id_survey_no_dc, Raster_year, Radius_m), \(x) round(x, 3)))
 }
 # Per-location ring values cached in a CSV: extract only the location x raster-year combinations the cache lacks (all of them when there is no cache yet), append them and rewrite the cache, so a change in the surveyed rows does not redo every extraction
 cached_extract <- function(cache_csv, loc_years, extract_fn) {
@@ -174,37 +207,12 @@ invisible(cached_extract(Rings_wide_csv, Loc_years, \(locs) {
 }))
 
 # Extract canopy height in rings ----
-### Extracted once per location x raster year (cached like the cover rings), for every radius including the widest, from each raster year's national cover and height maps cropped around that year's locations. Per pixel, cover share c (0-1) and height h (m); per disc, coverage-weighted sums of c, c x h and c x [h >= threshold], differenced to rings as for cover. Woody canopy height = ring sum of c x h / ring sum of c (mean height weighted by each pixel's cover; undefined in a ring with no canopy); tall-canopy cover = ring sum of c x [h >= threshold] / ring cell count; ring cover is recomputed the same way as a check against the cover rings.
-Height_rings <- cached_extract(Height_rings_csv, Loc_years, \(locs) {
-  locs %>%
-    group_split(Raster_year) %>%
-    map(\(grp) {
-      pts <- terra::vect(grp, geom = c("Long", "Lat"), crs = "EPSG:4326")
-      window <- terra::buffer(pts, max(c(Radii_m, Wide_radii_m)) + 500)
-      cover_r <- terra::crop(terra::rast(file.path(National_dir, sprintf("WVCC/Colombia_WVCC_%d_50km.tif", grp$Raster_year[1]))), window, snap = "out") / 100
-      height_r <- terra::crop(terra::rast(file.path(National_dir, sprintf("WVCH/Colombia_WVCH_%d_50km.tif", grp$Raster_year[1]))), window, snap = "out") / 10
-      layers <- terra::rast(c(list(Cover = cover_r, Cover_height = cover_r * height_r), map(Tall_canopy_m, \(m) cover_r * (height_r >= m)) %>% set_names(paste0("Tall_cover_", Tall_canopy_m, "m"))))
-      map(sort(unique(c(Ring_inner_m, Radii_m, Height_fit_radii_m, Wide_radii_m))), \(radius) {
-        exactextractr::exact_extract(layers, sf::st_as_sf(terra::buffer(pts, width = radius)), c("sum", "count"), progress = FALSE) %>%
-          select(starts_with("sum."), count = count.Cover) %>%
-          mutate(Id_survey_no_dc = grp$Id_survey_no_dc, Raster_year = grp$Raster_year, Radius_m = radius)
-      }) %>% list_rbind()
-    }) %>%
-    list_rbind() %>%
-    pivot_longer(c(starts_with("sum."), count), names_to = "Stat") %>%
-    mutate(value = value - value[Radius_m == Ring_inner_m], .by = c(Id_survey_no_dc, Raster_year, Stat)) %>%
-    filter(Radius_m != Ring_inner_m) %>%
-    pivot_wider(names_from = Stat) %>%
-    mutate(
-      Canopy_cover_check = sum.Cover / count,
-      Canopy_height_woody_ring = if_else(sum.Cover > 0, sum.Cover_height / sum.Cover, NA_real_),
-      across(starts_with("sum.Tall_cover_"), \(x) x / count)
-    ) %>%
-    rename_with(\(x) paste0(sub("sum.", "", x, fixed = TRUE), "_ring"), starts_with("sum.Tall_cover_")) %>%
-    select(Id_survey_no_dc, Raster_year, Radius_m, Canopy_cover_check, Canopy_height_woody_ring, starts_with("Tall_cover_")) %>%
-    mutate(across(-c(Id_survey_no_dc, Raster_year, Radius_m), \(x) round(x, 3)))
-})
+### Extracted once per location x raster year (cached like the cover rings) by extract_height_rings(), for every radius including the widest; ring cover is recomputed the same way as a check against the cover rings.
+Height_rings <- cached_extract(Height_rings_csv, Loc_years, \(locs) extract_height_rings(locs, c(Radii_m, Height_fit_radii_m, Wide_radii_m), Ring_inner_m, Tall_canopy_m, National_dir, max(c(Radii_m, Wide_radii_m)) + 500))
 stopifnot(all(c(Radii_m, Height_fit_radii_m, Wide_radii_m) %in% Height_rings$Radius_m))
+## The same cover and woody canopy height in rings from Fit_ring_inner_m out to each cover-by-height radius, for the occupancy models' landscape terms
+Fit_rings <- cached_extract(Fit_rings_csv, Loc_years, \(locs) extract_height_rings(locs, Height_fit_radii_m, Fit_ring_inner_m, numeric(0), National_dir, max(Height_fit_radii_m) + 500))
+stopifnot(all(Height_fit_radii_m %in% Fit_rings$Radius_m))
 
 # Covariate diagnostics across radii ----
 Rows_rings <- Rows %>%
@@ -324,13 +332,15 @@ print(Height_summary %>% mutate(across(-c(Variable, Radius_m, N_rows), \(x) roun
 Rows_dates <- Rows %>%
   left_join(survey_dates(mutate(Event_covs, Id_survey = as.character(Id_survey))), by = c("Id_survey", "Year_grp", "Season"), relationship = "one-to-one")
 stopifnot(!anyNA(Rows_dates$Survey_date))
-## Original-unit ring cover (%), woody canopy height (m) and mean survey date of every surveyed row at the cover-by-height radii, for scripts that predict from these fits (e.g. marginal effects); the fits standardise each over these rows
+## Original-unit ring cover (%), woody canopy height (m) and mean survey date of every surveyed row at the cover-by-height radii, for scripts that predict from these fits (e.g. marginal effects); the fits standardise each over these rows. Cover_pct / Height_m are the rings from Ring_inner_m, Cover_pct_in<Fit_ring_inner_m> / Height_m_in<Fit_ring_inner_m> the rings from Fit_ring_inner_m
+Fit_ring_cols <- paste0(c("Cover_pct_in", "Height_m_in"), Fit_ring_inner_m)
 Rows_height %>%
   filter(Radius_m %in% Height_fit_radii_m) %>%
   left_join(select(Rows_dates, Id_survey, Year_grp, Season, Survey_date), by = c("Id_survey", "Year_grp", "Season"), relationship = "many-to-one") %>%
+  left_join(Fit_rings %>% mutate(!!Fit_ring_cols[1] := 100 * Canopy_cover_check, !!Fit_ring_cols[2] := Canopy_height_woody_ring) %>% select(Id_survey_no_dc, Raster_year, Radius_m, all_of(Fit_ring_cols)), by = c("Id_survey_no_dc", "Raster_year", "Radius_m"), relationship = "many-to-one") %>%
   mutate(Cover_pct = 100 * Canopy_cover_check, Height_m = Canopy_height_woody_ring) %>%
-  select(Id_survey, Year_grp, Season, Radius_m, Cover_pct, Height_m, Survey_date) %>%
-  mutate(across(c(Cover_pct, Height_m), \(x) round(x, 3)), Survey_date = round(Survey_date, 5)) %>%
+  select(Id_survey, Year_grp, Season, Radius_m, Cover_pct, Height_m, Survey_date, all_of(Fit_ring_cols)) %>%
+  mutate(across(c(Cover_pct, Height_m, all_of(Fit_ring_cols)), \(x) round(x, 3)), Survey_date = round(Survey_date, 5)) %>%
   arrange(Radius_m, Id_survey, Year_grp, Season) %>%
   write_csv(Fit_covs_csv)
 

@@ -138,6 +138,11 @@ run_sections <- if (isTRUE(get0("Build_data_only"))) character(0) else if (!is.n
 
 ## Silvopasture cover term: Ssp_cw (canopy-weighted silvopasture in the whole 300 m disc; the fits to 2026-11-27) or Ssp_cw_ring (the same in the ring from 50 to 300 m, without the point's own disc, so the term describes only the land cover around the point count; user, 2026-11-28: deferred to the next big run of fits, especially the interaction models); ring fits' names gain _ring
 Ssp_cov <- "Ssp_cw_ring"
+## Landscape terms in rings (user, 2026-12-16): forest cover in the 50-300 m ring (Forest_ring, from the same polygons as Ssp_cw_ring) and landscape canopy cover and woody canopy height in the ring from Landscape_inner_m out to Ring_radius_m (Cover_300_1500, Height_300_1500), so no landscape term covers the point's own 50 m disc or another term's ring; FALSE keeps the terms of the fits to 2026-12-16 (Forest_300 = forest in the whole 300 m disc, Cover_h1500 / Height_h1500 = the ring from 50 m); the formulas are written with the old names and swapped here, and ring fits' names gain _lr
+Landscape_rings <- TRUE
+Landscape_inner_m <- 300
+Landscape_terms <- if (Landscape_rings) c(Forest_300 = "Forest_ring", Cover_h1500 = paste0("Cover_", Landscape_inner_m, "_", Ring_radius_m), Height_h1500 = paste0("Height_", Landscape_inner_m, "_", Ring_radius_m)) else character(0)
+swap_landscape_terms <- \(text) reduce2(names(Landscape_terms), Landscape_terms, \(txt, old, new) str_replace_all(txt, paste0("\\b", old, "\\b"), new), .init = text)
 ## Formulas, one per model; the habitat contrasts and their interactions are the inferential targets, time is a control
 ## Habitat-conversion models (moved from the scale-of-effect script, 2026-11-24; their 98-species fits are in Model_output/Temporal/Scale_of_effect/, named soe_<model>): time enters as Year_cont, the mean survey date read as a long-term trend, and landscape canopy cover and woody canopy height as the 1.5 km ring terms
 ## Model for the habitat-conversion predictions ('full1500', user 2026-11-21): every habitat interaction whose community-level CrI excluded 0 when fitted alone, together in one model: habitat by 1.5 km ring cover (ctx1500), habitat by silvopasture cover within 300 m (Multi_spp_100 row 111) and habitat by rainfall (row 107: silvopasture 0.29 (-0.01, 0.58), P(>0) 0.96; kept although its CrI touches 0, user 2026-11-21). Dropped as unsupported: silvopasture's distance-to-edge slope (row 108: 0.08 (-0.19, 0.36))
@@ -165,14 +170,14 @@ occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw +
 ## Continuous-land-cover version of the split habitat-conversion model (user, 2026-11-27, on the corrected digitization; a first version on 2026-11-25 ran before the corrections): the habitat labels replaced by the 50 m disc shares of forest, live fence and dispersed-tree canopy (plus intensive silvopasture), each with the interactions the labels have, other land cover as a main effect, pasture the reference, and the distance hinge split at the forest edge by geometry
 occ_formulas$full1500_f300_cw_lc50 <- ~ (Forest_50 + Lf_50 + Dtiss_50) * (Cover_h1500 + Ssp_cw + Tot_prec) + Other_50 + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open_geom + Dist_inside_geom + Year_cont
 ## Swap in the chosen silvopasture cover term (the formulas are written with Ssp_cw)
-occ_formulas <- map(occ_formulas, \(f) as.formula(str_replace_all(deparse1(f), "\\bSsp_cw\\b", Ssp_cov)))
+occ_formulas <- map(occ_formulas, \(f) as.formula(swap_landscape_terms(str_replace_all(deparse1(f), "\\bSsp_cw\\b", Ssp_cov))))
 ## Forest in detection, chosen by run argument (user, 2026-12-02; detectability may be as high at the forest edge as in the open): none = Forest_bin from the habitat label (every fit to 2026-12-01); 'fbin<depth>' (e.g. fbin0) = Forest_bin from geometry, 1 only where the point lies more than <depth> m inside a digitized forest polygon; 'fedge<depth>' (e.g. fedge10) = three levels, open (non-forest label, the reference), forest edge (forest label, at most <depth> m inside the polygon or outside it) and forest interior, as two indicators
 Forest_det_arg <- str_subset(run_sections, "^(fbin|fedge)[0-9]+$")
 stopifnot(length(Forest_det_arg) <= 1)
 Forest_det_def <- if (length(Forest_det_arg)) str_extract(Forest_det_arg, "^[a-z]+") else "label"
 Forest_det_depth_m <- if (length(Forest_det_arg)) as.numeric(str_extract(Forest_det_arg, "[0-9]+$")) else NA
-## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _fbin<depth> or _fedge<depth> for the forest detection terms, _pr for the inverse-gamma(1, 0.1) variance priors and _short for the shorter chains
-fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Variance_prior == "ig1") "_pr", if (Chain_length == "short") "_short")
+## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _lr for the landscape rings, _fbin<depth> or _fedge<depth> for the forest detection terms, _pr for the inverse-gamma(1, 0.1) variance priors and _short for the shorter chains
+fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if ("Forest_ring" %in% all.vars(occ_formulas[[model]])) "_lr", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Variance_prior == "ig1") "_pr", if (Chain_length == "short") "_short")
 det.formula <- if (Forest_det_def == "fedge") {
   ~ Forest_edge + Forest_interior + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
 } else {
@@ -224,12 +229,15 @@ Forest_level <- "Bosque"
 Forest_formula <- ~ Dist_inside + Forest_300 + Ssp_cw_ring + Cover_h1500 * Height_h1500 + Canopy_height_m + Riparian + Tot_prec + Year_cont
 ## For all species (user, 2026-12-03) point placement enters as an edge indicator (reference: interior), so the silvopasture slope is adjusted for edge points, which have slightly more silvopasture nearby; depth inside the forest then counts only beyond the edge zone, so the indicator is a step at the edge and depth a slope among interior points. At the 105 forest locations: 38 edge locations, r(edge, depth beyond the edge zone) = -0.51, VIF 1.7 and 2.9; wider edge zones become collinear with depth (r = -0.81 at 30 m)
 Forest_formula_group <- list(Forest_all = ~ Edge + Depth_beyond_edge + Forest_300 + Ssp_cw_ring + Cover_h1500 * Height_h1500 + Canopy_height_m + Riparian + Tot_prec + Year_cont)
+## The landscape rings swapped in, as for the all-sites formulas
+Forest_formula <- as.formula(swap_landscape_terms(deparse1(Forest_formula)))
+Forest_formula_group <- map(Forest_formula_group, \(f) as.formula(swap_landscape_terms(deparse1(f))))
 ## Edge zone: forest-labeled points outside the forest polygon (37 of 265 surveyed forest location-periods, up to 40 m outside) or at most this far inside it
 Edge_depth_m <- 5
 ## A forest-edge indicator was tried in detection and dropped (user, 2026-12-02): community mean -0.04 [-0.36, 0.27], no species with a CrI excluding 0
 Forest_det_formula <- ~ Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
 ## Continuous covariates re-standardized over the surveyed forest cells, so intercepts describe an average forest point (Prob_breed is standardized over the subset by swap_breeding; the scale-of-effect ring covariates are added to the list when built)
-Forest_rescale_occ <- c("Dist_inside", "Depth_beyond_edge", "Forest_300", "Ssp_cw_ring", "Cover_h1500", "Height_h1500", "Canopy_height_m", "Tot_prec", "Year_cont")
+Forest_rescale_occ <- swap_landscape_terms(c("Dist_inside", "Depth_beyond_edge", "Forest_300", "Ssp_cw_ring", "Cover_h1500", "Height_h1500", "Canopy_height_m", "Tot_prec", "Year_cont"))
 Forest_rescale_det <- c("Pc_start", "Sampling_day_log")
 Canopy_rings_path <- "Derived/Excels/Scale_of_effect/Canopy_height_rings_by_location.csv"
 Raster_years <- c(2013, 2014, 2016, 2017, 2019, 2022, 2024)
@@ -354,6 +362,10 @@ stopifnot(!anyNA(Ring_raw$Cover_pct))
 scale_rows <- \(x) replace_na((x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE), 0)
 oc[[paste0("Cover_h", Ring_radius_m)]] <- to_site_period(scale_rows(Ring_raw$Cover_pct))
 oc[[paste0("Height_h", Ring_radius_m)]] <- to_site_period(scale_rows(Ring_raw$Height_m))
+## The same pair in the ring from Landscape_inner_m (the landscape-ring terms)
+stopifnot(!anyNA(Ring_raw[[paste0("Cover_pct_in", Landscape_inner_m)]]))
+oc[[paste0("Cover_", Landscape_inner_m, "_", Ring_radius_m)]] <- to_site_period(scale_rows(Ring_raw[[paste0("Cover_pct_in", Landscape_inner_m)]]))
+oc[[paste0("Height_", Landscape_inner_m, "_", Ring_radius_m)]] <- to_site_period(scale_rows(Ring_raw[[paste0("Height_m_in", Landscape_inner_m)]]))
 
 ## Riparian forest indicator, one value per location
 oc$Riparian <- to_site_period(riparian_forest(Stacked_oc$Habitat, Stacked_oc$Id_survey, Lsm_path, Site_covs_path))
@@ -364,11 +376,13 @@ print(table(oc$Habitat_split_rip))
 
 ## Canopy-weighted silvopasture cover within 300 m, scaled over the surveyed location-periods
 Ssp_cw_raw <- Row_keys %>%
-  left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Ssp_cw, Ssp_cw_ring), by = c("Id_survey", "Year_grp"), relationship = "many-to-one")
+  left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Ssp_cw, Ssp_cw_ring, Forest_ring), by = c("Id_survey", "Year_grp"), relationship = "many-to-one")
 stopifnot(!anyNA(Ssp_cw_raw))
 oc$Ssp_cw <- to_site_period(scale_rows(Ssp_cw_raw$Ssp_cw))
 ## The same in the ring from 50 to 300 m (the point's own disc left out)
 oc$Ssp_cw_ring <- to_site_period(scale_rows(Ssp_cw_raw$Ssp_cw_ring))
+## Forest cover in the same 50-300 m ring (the landscape-ring forest term)
+oc$Forest_ring <- to_site_period(scale_rows(Ssp_cw_raw$Forest_ring))
 ## 50 m disc shares for the continuous-land-cover model, per 10 percentage points and unscaled, so a disc of pure pasture (the reference) is 0 on every share: forest; live fence (area, fences buffered by type); dispersed-tree canopy plus intensive silvopasture at Iss_canopy_weight; other land cover with forage banks
 Lc50_raw <- Row_keys %>%
   left_join(read_csv(Ssp_canopy_path, col_types = cols(Id_survey = "c", Year_grp = "c")) %>% select(Id_survey, Year_grp, Forest_50, Lf_50, Dt_cw_50, Iss_50, Other_50, Forbank_50), by = c("Id_survey", "Year_grp"), relationship = "many-to-one") %>%
@@ -494,9 +508,9 @@ if (length(Forest_run_groups)) {
     data$occ.covs <- rescale_covs(data$occ.covs, Forest_rescale_occ, apply(surveyed_det, 1:2, any))
     data$det.covs <- rescale_covs(data$det.covs, c(Forest_rescale_det, if (!guild_breeding) "Prob_breed"), surveyed_det)
     if (guild_breeding) data <- swap_breeding(data, filter(Guild_curves, Guild == Breeding_guild[[group]]), Julian_scaling$Mean, Julian_scaling$SD, Site_ids)
-    iwalk(forest_variant_formulas(Forest_formula_group[[group]] %||% Forest_formula, Forest_soe_radii_m), \(formula, variant) {
-      ## Fit name: group, factor count, _ring for the ring silvopasture cover, _pr for the inverse-gamma(1, 0.1) variance priors, _gbreed for a guild breeding curve, _phi<upper km>, _ch50 for the 50 m canopy height, _lstart for the loadings start, then the variant and _short
-      tag <- paste0(group, "_forest_f", n_factors, if ("Ssp_cw_ring" %in% all.vars(formula)) "_ring", "_pr", if (guild_breeding) "_gbreed", "_phi", Phi_range_km[2], if ("Canopy_height_m" %in% all.vars(formula)) "_ch50", if (group %in% names(Loadings_start)) "_lstart", variant, if (Forest_short) "_short")
+    iwalk(forest_variant_formulas(Forest_formula_group[[group]] %||% Forest_formula, Forest_soe_radii_m, swap_landscape_terms("Cover_h1500 * Height_h1500")), \(formula, variant) {
+      ## Fit name: group, factor count, _ring for the ring silvopasture cover, _lr for the landscape rings, _pr for the inverse-gamma(1, 0.1) variance priors, _gbreed for a guild breeding curve, _phi<upper km>, _ch50 for the 50 m canopy height, _lstart for the loadings start, then the variant and _short
+      tag <- paste0(group, "_forest_f", n_factors, if ("Ssp_cw_ring" %in% all.vars(formula)) "_ring", if ("Forest_ring" %in% all.vars(formula)) "_lr", "_pr", if (guild_breeding) "_gbreed", "_phi", Phi_range_km[2], if ("Canopy_height_m" %in% all.vars(formula)) "_ch50", if (group %in% names(Loadings_start)) "_lstart", variant, if (Forest_short) "_short")
       tryCatch(
         fit_temporal(data, formula, tag, settings = Forest_settings, mcmc = if (Forest_short) mcmc_short else Forest_settings$mcmc, n_factors = n_factors, inits = inits, smoke = group %in% Forest_smoke_groups),
         error = \(e) message("Fit failed for ", group, variant, ": ", conditionMessage(e))
