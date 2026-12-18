@@ -4,7 +4,7 @@
 # Distance to the forest edge is hinge-coded: Dist_open (distance outside forest, 0 in forest) and Dist_inside (depth inside forest, 0 outside), so each side of the edge has its own slope and the habitat contrasts sit at the edge
 # svcTMsPGOcc with svc.cols = 1 is the same model as stMsPGOcc (seeded runs give bit-identical draws, 2026-11-02) but, unlike stMsPGOcc, accepts range.ind (species x location, so clipping is spatial, not seasonal)
 # Last section: forest-point occupancy models for groups of conservation concern, fitted to forest points only on the all-species data (see its configuration block)
-# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_year, add_split_year_farm, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
+# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_rip, add_split_year, add_split_year_farm, add_split_year_farm_wthin, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
 
 # Load libraries ----
 library(tidyverse)
@@ -154,7 +154,11 @@ occ_formulas$add_split <- ~ Habitat_split + Tot_prec + Dist_open + Dist_inside +
 occ_formulas$add_split_year <- ~ Habitat_split * Year_cont + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
 ## The habitat-by-time model with survey date split into a between-farm part (each farm's mean survey date) and a within-farm part (each survey's deviation from it), to separate change on the same farms from turnover in which farms were surveyed when (user, 2026-12-15; moved here from the forest-point models, where the 2026-12-02 understory-insectivore fit split by location); if the habitat-by-between-farm terms are too weakly estimated, the fallback is Habitat_split * Year_wthin_farm + Year_btwn_farm (the within-farm trend is the one the question needs by habitat)
 occ_formulas$add_split_year_farm <- ~ Habitat_split * (Year_btwn_farm + Year_wthin_farm) + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
+## Fallback for the between/within-farm model (user, 2026-12-15): only the within-farm trend varies by habitat, the between-farm trend is one community-wide control term per species
+occ_formulas$add_split_year_farm_wthin <- ~ Habitat_split * Year_wthin_farm + Year_btwn_farm + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
 ## The DAG base model with silvopasture as one habitat (user, 2026-12-05), so silvopasture's contrasts with pasture and forest are estimated directly rather than averaged over the two types
+## Additive model with silvopasture split by type and forest split into non-riparian and riparian forest (user, 2026-12-15): no habitat interactions, so each habitat's contrast is a single coefficient; the only interaction is the scale-of-effect pair
+occ_formulas$add_split_rip <- ~ Habitat_split_rip + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 occ_formulas$add <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 ## Habitat-conversion model with silvopasture split by type (user, 2026-11-27): every habitat interaction of 'full1500_f300_cw' except time, with live fence and dispersed trees each given their own slopes; fitted first, with the unsplit 'full1500_f300_cw' as the fallback if it proves too complex to converge
 occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont
@@ -353,6 +357,10 @@ oc[[paste0("Height_h", Ring_radius_m)]] <- to_site_period(scale_rows(Ring_raw$He
 
 ## Riparian forest indicator, one value per location
 oc$Riparian <- to_site_period(riparian_forest(Stacked_oc$Habitat, Stacked_oc$Id_survey, Lsm_path, Site_covs_path))
+## Habitat with silvopasture split by type and forest split into non-riparian forest (Bosque) and riparian forest (Habitat_sub == "Ripario" in the wrangling repo's Site_covs.csv), one value per location
+stopifnot(all(oc$Riparian == oc$Riparian[, 1]))
+oc$Habitat_split_rip <- factor(if_else(oc$Riparian[, 1] == 1, "Riparian", as.character(oc$Habitat_split)), levels = c(levels(oc$Habitat_split), "Riparian"))
+print(table(oc$Habitat_split_rip))
 
 ## Canopy-weighted silvopasture cover within 300 m, scaled over the surveyed location-periods
 Ssp_cw_raw <- Row_keys %>%
@@ -436,6 +444,8 @@ if ("add" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add, 
 if ("add_split" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split, fit_tag("add_split"), settings = fit_settings, inits = lambda_inits))
 if ("add_split_year" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year, fit_tag("add_split_year"), settings = fit_settings, inits = lambda_inits))
 if ("add_split_year_farm" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year_farm, fit_tag("add_split_year_farm"), settings = fit_settings, inits = lambda_inits))
+if ("add_split_year_farm_wthin" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year_farm_wthin, fit_tag("add_split_year_farm_wthin"), settings = fit_settings, inits = lambda_inits))
+if ("add_split_rip" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_rip, fit_tag("add_split_rip"), settings = fit_settings, inits = lambda_inits))
 
 # Forest-point groups ----
 ## Data subset to forest points and re-standardized before any breeding curve is swapped in (which standardizes over the subset); each group and variant is an independent call, so one failure (or a fit already on disk) does not stop the queue
