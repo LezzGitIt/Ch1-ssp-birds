@@ -698,7 +698,8 @@ posthoc_term_labels <- c(
   Habitat.DensityOpen = "Open habitat (vs. dense)", Habitat.DensitySemi_open = "Semi-open habitat (vs. dense)", Migration_avoLong_distance = "Long-distance migrant (vs. resident)", Migration_avoPartial = "Partial migrant (vs. resident)",
   Trophic.LevelHerbivore = "Herbivore (vs. carnivore)", Trophic.LevelOmnivore = "Omnivore (vs. carnivore)", Gen_length = "Generation length",
   Elev_range = "Elevational range", Range.Size = "Geographic range size", Forest_specialization = "Forest specialization", Habitat_breadth = "Habitat breadth", Diet_breadth = "Diet breadth",
-  Clutch_mean = "Clutch size", Nest_ground_bushTRUE = "Nests on the ground or in bushes", N_nest_locs_sheard = "Number of nest sites used", Nest_exposure = "Nest enclosure (open to enclosed)"
+  Clutch_mean = "Clutch size", Nest_ground_bushTRUE = "Nests on the ground or in bushes", N_nest_locs_sheard = "Number of nest sites used", Nest_exposure = "Nest enclosure (open to enclosed)",
+  Nest_locs_multiTRUE = "Two or more nest site types (vs. one)", Sensitivity_mhTRUE = "Medium or high sensitivity to disturbance (vs. low)", Foraging_stratum = "Foraging stratum (ground to canopy)"
 )
 # Trait models in the coefficient plot from top to bottom: life history sits between specialization and clutch size, as clutch size marks both life-history speed and nesting, and eye size (light sensitivity) bridges morphology and specialization
 posthoc_model_order <- c("Morphology", "Eye_size", "Specialization", "Life_history", "Clutch_size", "Nest_location", "Nest_exposure")
@@ -712,21 +713,22 @@ posthoc_subset_fit <- function(y_draws, trait_data, formula, keep_species) {
   list(fit = spOccupancy::postHocLM(formula = form, data = list(y = y_draws[, colnames(trait_data$y)[rows]], covs = covs)), covs = covs)
 }
 
-# Coefficient plot of the trait models: posterior mean and 95% CrI of every non-intercept coefficient, one column per contrast and one row block per trait model, colored by whether the CrI excludes zero; posthoc_summary is the post-hoc trait script's summary table (Contrast, Model, Term, Mean, Lower, Upper)
+# Coefficient plot of the trait models: posterior mean, 95% CrI (thin bar) and 90% CrI (thick bar) of every non-intercept coefficient, one column per contrast and one row block per trait model, colored dark where the 95% CrI excludes zero and light where only the 90% CrI does; posthoc_summary is the post-hoc trait script's summary table (Contrast, Model, Term, Mean, Lower, Upper, Lower90, Upper90)
 plot_posthoc_traits <- function(posthoc_summary, contrast_labels = posthoc_contrast_labels, term_labels = posthoc_term_labels, model_order = posthoc_model_order) {
   posthoc_summary |>
     dplyr::filter(Term != "(Intercept)") |>
     dplyr::mutate(Contrast = factor(contrast_labels[Contrast], levels = contrast_labels),
                   Model = factor(Model, levels = model_order),
                   Trait = forcats::fct_rev(forcats::fct_inorder(term_labels[Term])),
-                  Direction = dplyr::case_when(Lower > 0 ~ "Positive", Upper < 0 ~ "Negative", .default = "Overlaps zero")) |>
+                  Direction = dplyr::case_when(Lower > 0 ~ "Positive 95", Upper < 0 ~ "Negative 95", Lower90 > 0 ~ "Positive 90", Upper90 < 0 ~ "Negative 90", .default = "Overlaps zero")) |>
     ggplot2::ggplot(ggplot2::aes(x = Mean, y = Trait, colour = Direction)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed", colour = "grey50") +
-    ggplot2::geom_errorbarh(ggplot2::aes(xmin = Lower, xmax = Upper), height = 0) +
-    ggplot2::geom_point(size = 1.5) +
+    ggplot2::geom_linerange(ggplot2::aes(xmin = Lower, xmax = Upper), linewidth = 0.3) +
+    ggplot2::geom_linerange(ggplot2::aes(xmin = Lower90, xmax = Upper90), linewidth = 1.1) +
+    ggplot2::geom_point(size = 1.6) +
     # One row block per trait model, separated by space instead of labelled strips; the caption names the models
     ggplot2::facet_grid(Model ~ Contrast, scales = "free_y", space = "free_y") +
-    ggplot2::scale_colour_manual(values = c(Positive = "#2a78d6", Negative = "#c2410c", `Overlaps zero` = "grey55"), guide = "none") +
+    ggplot2::scale_colour_manual(values = c(`Positive 95` = "#1f5fae", `Positive 90` = "#8db8ea", `Negative 95` = "#b23a0a", `Negative 90` = "#f0a274", `Overlaps zero` = "grey55"), guide = "none") +
     ggplot2::labs(x = "Change in the silvopasture type's effect (log-odds)", y = NULL) +
     ggplot2::theme_minimal(base_size = 8) +
     ggplot2::theme(strip.text.y = ggplot2::element_blank(), strip.text.x = ggplot2::element_text(face = "bold", hjust = 0, size = 8), panel.spacing.y = ggplot2::unit(6, "pt"), panel.spacing.x = ggplot2::unit(8, "pt"), panel.border = ggplot2::element_rect(fill = NA, colour = "grey85"))

@@ -1,7 +1,8 @@
 ## PhD birds in silvopastoral landscapes ##
 # Post-hoc functional traits model 
 
-## Objective: Understand if response to silvopasture is influenced by species' morphological and life-history functional traits 
+## Objective: Understand if response to silvopasture is influenced by species' morphological and life-history functional traits
+# Trait models (user, 2026-12-15): each trait alone (single-trait models, the main descriptive result) and one joint model of morphology, life history and specialization (which traits carry signal of their own with the others held fixed); coefficients are associations, not effects; Pagel's lambda of both kinds of models' residuals checks for phylogenetic structure the models leave out (species are treated as independent)
 
 # Load libraries & data ---------------------------------------------------
 library(tidyverse)
@@ -48,10 +49,22 @@ run_attenuation <- TRUE
 Attenuation_min_species <- 46
 # Cutoffs run before the full grid, which run first so their seeded draws are unchanged and label the x-axis (19, 10, 5, 2, 1, 50, 33, 25 visits = 97, 120, 158, 217, 271, 46, 66, 81 species on the 271-species fit)
 Attenuation_labeled_cutoffs <- c(19, 10, 5, 2, 1, 50, 33, 25)
+## Phylogenetic signal in the trait models' residuals: the BirdTree tree pruned to the observed species (written by the wrangling repo's Phylogeny_fig.R) and the taxonomy table that maps the fits' species names to its tips
+run_phylo_signal <- TRUE
+Tree_path <- "../Ssp-bird-data-wrangling/Derived/Single_tree.tre"
+Taxonomy_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Taxonomy/Taxonomy.csv"
+## Phylogenetic trait regression (user, 2026-12-15): the trait models with Pagel's-lambda-correlated residuals, keeping postHocLM's per-draw logic (each occupancy draw is one imputation of the species' contrasts). Lambda cannot be estimated within a draw (the occupancy model imputes poorly detected species from a community distribution without phylogeny, which biases it toward 0), so each draw's fit fixes lambda at one parametric-bootstrap estimate from the well-detected species' posterior means (on the MCC tree) and uses one of BirdTree's 1,000 trees, integrating over posterior, lambda and tree uncertainty; lambda = 0 (independent residuals) is the bridge to postHocLM
+run_phylo_regression <- TRUE
+Trees_path <- "../Ssp-bird-data-wrangling/Derived/BirdTree_1000_trees.tre"
+Mcc_tree_path <- "../Ssp-bird-data-wrangling/Derived/MCC_tree.tre"
+Lambda_min_detections <- 19
+## Species set the phylogenetic regression runs on (user, 2026-12-16: the primary trait result): the well-detected species (at least this many visits with a detection; the attenuation plots show the trait coefficients leveling off at ~80-100 species, the shrinkage artifact fading), traits restandardized within the set so a coefficient is per SD among these species (the attenuation section keeps the full-set standardization instead, so its subsets share one scale); a subset's outputs carry a _min<cutoff> suffix; add 1 to also run all species
+Phylo_min_detections <- 19
+Phylo_seed <- 20261107
 ## Forest-point silvopasture slopes (last section, ported from Fd-pd's 04_Trait_posthoc.R on 2026-12-06): do traits explain how occupancy at forest points responds to silvopasture cover in the surrounding 50-300 m ring? The response is each species' Ssp_cw_ring slope draws from the forest-only fit of all species detected at forest points (the forest-point section of spOccupancy_temporal.R), regressed on forest-relevant traits in one model (user, 2026-12-15: its own traits, not the trait-group models above)
 run_forest_traits <- TRUE
-### Fit pinned by name, named by its group: all species with at least 5 detections at forest points, landscape canopy at 1.5 km (short fit made in the Fd-pd repo, 2026-12-03, moved here; silvopasture slopes nearly identical at every scale-of-effect radius); to be replaced by a refit from the forest-point section of spOccupancy_temporal.R with every species detected at forest points at least once
-Forest_fit_path <- c(Forest_all = "Derived/Rdata/Model_output/Temporal/Forest_groups/Occ_mod_134spp_Forest_all_forest_f1_ring_pr_phi66_ch50_lstart_soe1500_short_2026-12-03.rds")
+### Fit pinned by name, named by its group: all 243 species detected at least once at forest points, landscape canopy at 1.5 km (full-length fit from the forest-point section of spOccupancy_temporal.R, 2026-12-15; replaced the 134-species short fit made in the Fd-pd repo, at least 5 detections)
+Forest_fit_path <- c(Forest_all = "Derived/Rdata/Model_output/Temporal/Forest_groups/Occ_mod_243spp_Forest_all_forest_f1_ring_pr_phi66_ch50_lstart_2026-12-15.rds")
 Forest_response_term <- "Ssp_cw_ring"
 ### Traits (user, 2026-12-03): forest specialization stays a trait, since group membership is set by detections, not by it
 Forest_traits <- c("Forest_specialization", "Sensitivity", "Edge_share", "Dense", "Elev_range", "Log_mass", "HWI", "Fruit_nectar", "Migrant")
@@ -68,6 +81,9 @@ Forest_traits_path <- "../Fd-pd/Derived/Functional_traits_ch1.csv"
 Forest_guilds_path <- "../Fd-pd/Derived/Service_guilds.csv"
 
 # Functions ----
+## Model structure from a trait model's name: the hypothesis-group models are named Joint_<group>, the single-trait models by their trait
+model_structure <- function(model_name) if_else(str_starts(model_name, "Joint_"), "Joint", "Single")
+
 ## Cutoffs for the trait attenuation: every cutoff giving a distinct species set (a cutoff between two observed detection counts repeats the next one's set) of at least min_species species, the labeled cutoffs first so their seeded draws do not depend on the rest of the grid; n_detect = named vector of each species' visits with a detection
 attenuation_cutoffs <- function(n_detect, labeled_cutoffs, min_species) {
   cutoffs <- c(labeled_cutoffs, sort(unique(n_detect)))
@@ -144,6 +160,64 @@ plot_trait_posthoc <- function(summary_tbl, term_labels) {
     theme(legend.position = "bottom", legend.justification = "center", plot.margin = margin(5.5, 15, 5.5, 5.5))
 }
 
+## Coefficient plot of the single-trait and joint trait models: posterior mean and 95% CrI of every non-intercept coefficient, one column per contrast, the two model structures side by side in each trait's row, points filled where the CrI excludes zero
+plot_single_joint <- function(posthoc_summary, contrast_labels = posthoc_contrast_labels, term_labels = posthoc_term_labels) {
+  structure_colors <- c("Single-trait model" = "#2166ac", "Joint model" = "#b2182b")
+  posthoc_summary %>%
+    filter(Term != "(Intercept)") %>%
+    mutate(Contrast = factor(contrast_labels[Contrast], levels = contrast_labels),
+           Label = coalesce(term_labels[Term], Term),
+           Trait = fct_rev(factor(Label, levels = unique(Label))),
+           Structure = factor(Structure, levels = c("Single", "Joint"), labels = names(structure_colors)),
+           Fill = replace(Structure, Lower <= 0 & Upper >= 0, NA)) %>%
+    ggplot(aes(x = Mean, y = Trait, color = Structure)) +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "grey60") +
+    geom_linerange(aes(xmin = Lower, xmax = Upper), position = position_dodge(width = 0.6, orientation = "y")) +
+    geom_point(aes(fill = Fill), shape = 21, size = 1.6, position = position_dodge(width = 0.6, orientation = "y")) +
+    scale_color_manual(values = structure_colors) +
+    scale_fill_manual(values = structure_colors, na.value = "white", guide = "none") +
+    facet_wrap(~ Contrast, nrow = 1) +
+    labs(x = "Trait coefficient (logit-scale habitat contrast per SD of the trait, or vs. the reference level)", y = NULL, color = NULL) +
+    theme(legend.position = "bottom", strip.text = element_text(size = 9), axis.text = element_text(size = 8))
+}
+
+## The BirdTree tree (or each tree of a multi-tree file) pruned to a set of species and relabeled with their names in the fits (Genus_species, the taxonomy table's Species_ayerbe), via the taxonomy table's BirdTree names (Species_bt); stops if a species maps to no tip or two species share one
+birdtree_for_species <- function(species, tree_path, taxonomy_path) {
+  trees <- ape::read.tree(tree_path)
+  # A file of several trees (multiPhylo) is pruned and relabeled tree by tree; all share one tip set
+  first_tree <- if (inherits(trees, "multiPhylo")) trees[[1]] else trees
+  tips <- read_csv(taxonomy_path, show_col_types = FALSE) %>%
+    distinct(Species_ayerbe, Species_bt) %>%
+    mutate(Species = str_replace(Species_ayerbe, " ", "_"), Tip = str_replace(Species_bt, " ", "_")) %>%
+    filter(Species %in% species, Tip %in% first_tree$tip.label) %>%
+    distinct(Species, Tip)
+  if (!setequal(tips$Species, species) || anyDuplicated(tips$Species) || anyDuplicated(tips$Tip)) stop("Species without exactly one BirdTree tip of their own: ", paste(c(setdiff(species, tips$Species), tips$Species[duplicated(tips$Species) | duplicated(tips$Tip)]), collapse = ", "))
+  relabel <- \(tree) { tree <- ape::keep.tip(tree, tips$Tip); tree$tip.label <- tips$Species[match(tree$tip.label, tips$Tip)]; tree }
+  if (inherits(trees, "multiPhylo")) structure(map(trees, relabel), class = "multiPhylo") else relabel(trees)
+}
+
+## Pagel's lambda of one value per species (named Genus_species) on the tree pruned to those species, with the likelihood-ratio test against lambda = 0 (no phylogenetic signal)
+pagel_lambda <- function(x, tree) {
+  tree <- ape::keep.tip(tree, names(x))
+  ps <- phytools::phylosig(tree, x[tree$tip.label], method = "lambda", test = TRUE)
+  tibble(N_species = length(x), Lambda = ps$lambda, LogL = ps$logL, LogL0 = ps$logL0, P_value = ps$P)
+}
+
+## Pagel's lambda of a trait model's residuals, estimated from one value per species (named Genus_species, the rows of covs) on the tree pruned to those species, with its parametric-bootstrap distribution (data simulated from the fitted model and refit n_boot times)
+lambda_bootstrap <- function(y, covs, formula, tree, n_boot) {
+  dat <- covs %>% mutate(y = y)
+  fit <- phylolm::phylolm(update(formula, y ~ .), data = dat, phy = ape::keep.tip(tree, rownames(covs)), model = "lambda", boot = n_boot, save = TRUE)
+  list(lambda = fit$optpar, boot = unname(fit$bootstrap[, "lambda"]))
+}
+
+## One occupancy draw's trait regression with residuals correlated by Pagel's lambda on one tree already pruned to the species (lambda = 0 gives independent residuals, i.e. least squares), returning one coefficient vector drawn from the fit's sampling distribution, so that pooling the draws carries both the regression's and the occupancy posterior's uncertainty (Rubin's rule, as postHocLM's per-draw fits do)
+phylo_draw_coefs <- function(y, covs, formula, tree, lambda) {
+  dat <- covs %>% mutate(y = y)
+  tree_lambda <- phylolm::transf.branch.lengths(tree, model = "lambda", parameters = list(lambda = lambda))$tree
+  fit <- phylolm::phylolm(update(formula, y ~ .), data = dat, phy = tree_lambda, model = "BM")
+  MASS::mvrnorm(1, coef(fit), vcov(fit))
+}
+
 # Format ------------------------------------------------------------------
 # Reference distances on the hinge terms' scale (metres divided by the distance-to-forest SD, without centring)
 occ_covs <- readRDS(msOcc_l_path)$occ.covs
@@ -201,6 +275,30 @@ if(all(pca_size$rotation[,1] < 0)){
 }
 
 # >General ----------------------------------------------------------------
+## Foraging stratum (user, 2026-12-16): EltonTraits (Wilman et al. 2014) foraging-strata percentages averaged on a scale from 0 (ground) to 1 (canopy), as in Ausprey et al. (2021): ground and water 0, understory 1/3, mid-high 2/3, canopy 1. Aerial foraging is dropped and the rest renormalized, so a sally or hover counts at the stratum the bird forages from; species Parker et al. (1996) code as aerial only (swifts, swallows) get NA; species that take aquatic prey mostly by plunging (AVONICHE perch-plunge, plunge and air-plunge niches APP + APL + APA >= 50%: kingfishers, osprey) are scored from their Parker strata instead (T 0, U 1/3, M 2/3, C 1, averaged; NA when Parker lists none of these), as their EltonTraits strata are almost all water
+# Sources are named here rather than at the top because Prior_sensitivity.R evaluates this section on its own
+Elton_path <- "../../../Datasets_external/Jetz_Eltonian_Traits/Jetz_BirdFuncDat_Eltonian.txt"
+Avoniche_path <- "../../../Datasets_external/AVONICHE/Avoniche1_Birdlife2020.csv"
+Stratum_taxonomy_path <- "../Ssp-bird-data-wrangling/DataS1/Taxonomy.csv"
+Stratum_weights <- c(T = 0, U = 1/3, M = 2/3, C = 1)
+Elton_strata <- read_tsv(Elton_path, show_col_types = FALSE) %>%
+  select(Species_bt = Scientific, Water_below = `ForStrat-watbelowsurf`, Water_around = `ForStrat-wataroundsurf`, Ground = `ForStrat-ground`, Understory = `ForStrat-understory`, Midhigh = `ForStrat-midhigh`, Canopy = `ForStrat-canopy`) %>%
+  # The file's two trailing rows hold no species
+  filter(!is.na(Species_bt))
+Plunge_divers <- read_csv(Avoniche_path, show_col_types = FALSE) %>% rename(Species_bl = 1) %>% filter(APP + APL + APA >= 50) %>% pull(Species_bl)
+Stratum_tbl <- Ft %>%
+  distinct(Species_ayerbe, Species_bl, Parker_stratum) %>%
+  # Three species (Piranga flava, Setophaga petechia, Turdus albicollis) map to two BirdTree taxa each; their EltonTraits scores are averaged below
+  left_join(distinct(read_csv(Stratum_taxonomy_path, show_col_types = FALSE), Species_ayerbe, Species_bt), by = "Species_ayerbe", relationship = "many-to-many") %>%
+  left_join(Elton_strata, by = "Species_bt", relationship = "many-to-one") %>%
+  mutate(Parker_score = map_dbl(str_split(str_remove_all(Parker_stratum, "\\?"), "/"), \(codes) mean(Stratum_weights[codes], na.rm = TRUE)),
+         Elton_score = (Understory / 3 + 2 * Midhigh / 3 + Canopy) / (Water_below + Water_around + Ground + Understory + Midhigh + Canopy),
+         Foraging_stratum = case_when(Parker_stratum %in% "A" ~ NA, Species_bl %in% Plunge_divers ~ Parker_score, .default = Elton_score),
+         Foraging_stratum = if_else(is.nan(Foraging_stratum), NA, Foraging_stratum)) %>%
+  summarise(Foraging_stratum = mean(Foraging_stratum), .by = Species_ayerbe)
+stopifnot(!anyDuplicated(Stratum_tbl$Species_ayerbe))
+Ft <- left_join(Ft, Stratum_tbl, by = "Species_ayerbe", relationship = "many-to-one")
+
 ## General format - Ensure species line up in Ft and y_draws
 Spp <- str_replace(names(y_draws), "_", " ")
 Ft_spp <- Ft %>%
@@ -208,113 +306,41 @@ Ft_spp <- Ft %>%
   rename(HWI = `Hand-Wing.Index`) %>%
   mutate(Species_ayerbe = factor(Species_ayerbe, levels = Spp),
          Trophic.Level = ifelse(
-           Trophic.Level == "Scavenger", "Carnivore", Trophic.Level)
+           Trophic.Level == "Scavenger", "Carnivore", Trophic.Level),
+         # Parker et al. (1996) sensitivity to disturbance as low vs medium or high (64 vs 33 of the 97 well-detected species; only 6 high), user 2026-12-16
+         Sensitivity_mh = if_else(is.na(Parker_sensitivity), NA, Parker_sensitivity %in% c("M", "H")),
+         # Number of nest site types as one vs two or more (Sheard-first count; 61 of 88 well-detected breeding species at 1), user 2026-12-16
+         Nest_locs_multi = N_nest_locs_sheard >= 2
          ) %>%
   arrange(Species_ayerbe) %>%
   mutate(across(where(is.numeric), scale)) %>% 
   select(-Species_bl) %>% 
   distinct()
 
-# >Morphology -------------------------------------------------------------
-covariates_morph <- c("Body_size", "HWI", "Beak_size", "Beak_shape")
-Ft_morph <- Ft_spp %>% 
-  select(Species_ayerbe, all_of(covariates_morph)) %>%
-  # postHocLM cannot accept any missing values in covariates
-  filter(if_all(all_of(covariates_morph), ~ !is.na(.x)))
-
-# Create list required by postHocLM
-Spp_morph <- Ft_morph %>% pull(Species_ayerbe) %>%
-  str_replace(" ", "_")
-postHoc_l_morph <- list(y = y_draws %>% select(all_of(Spp_morph)), covs = Ft_morph)
-
-# >Eye --------------------------------------------------------------------
-Ft_eye <- Ft_spp %>% filter(!is.na(Eye_resid)) %>% 
-  select(Species_ayerbe, Eye_resid)
-Spp_eye <- Ft_eye %>% pull(Species_ayerbe) %>% 
-  str_replace(" ", "_")
-y_draws_eye <- y_draws %>% select(all_of(Spp_eye)) 
-
-# List required by postHocLM
-postHoc_l_eye <- list(y = y_draws_eye, covs = Ft_eye)
-
-# >Life-history -----------------------------------------------------------
-covariates_lh <- c("Habitat.Density", "Migration_avo", "Trophic.Level", "Gen_length")
-covariates_specialization <- c("Elev_range", "Range.Size", "Forest_specialization", "Habitat_breadth", "Diet_breadth") # "Ecological_specialization"
-Ft_lh <- Ft_spp %>% 
-  select(Species_ayerbe, all_of(c(covariates_lh, covariates_specialization))) %>%
-  # Residents are the reference, so the migration coefficients compare long-distance and partial migrants with resident species
-  mutate(Migration_avo = fct_relevel(Migration_avo, "Sedentary")) %>%
-  # postHocLM cannot accept any missing values in covariates
-  filter(if_all(all_of(c(covariates_lh, covariates_specialization)), ~ !is.na(.x)))
-Spp_lh <- Ft_lh %>% pull(Species_ayerbe) %>%
-  str_replace(" ", "_")
-postHoc_l_lh <- list(y = y_draws %>% select(all_of(Spp_lh)), covs = Ft_lh)
-
-# >Clutch -----------------------------------------------------------------
-# Clutch_mean (95 of 99 species) rather than BirdLife's Clutch_bl (68 of 99; r = 0.85)
-Ft_clutch <- Ft_spp %>% filter(!is.na(Clutch_mean)) %>%
-  select(Species_ayerbe, Clutch_mean)
-Spp_clutch <- Ft_clutch %>% pull(Species_ayerbe) %>% 
-  str_replace(" ", "_")
-y_draws_clutch <- y_draws %>% select(all_of(Spp_clutch))
-
-# List required by postHocLM
-postHoc_l_clutch <- list(y = y_draws_clutch, covs = Ft_clutch)
-
-# >Nesting ----------------------------------------------------------------
-# Nest location
-# N_nest_locs_sheard (Sheard et al. 2024 first; every location across three handbooks) or N_nest_locs_bb (BIRDBASE first; typical substrates); 89 of 99 species each, r = 0.78
-covariates_nest_loc <- c("Nest_ground_bush", "N_nest_locs_sheard")
-Ft_nesting <- Ft_spp %>% 
-  select(Species_ayerbe, all_of(covariates_nest_loc)) %>%
-  # postHocLM cannot accept any missing values in covariates
-  filter(if_all(all_of(covariates_nest_loc), ~ !is.na(.x)))
-Spp_nesting <- Ft_nesting %>% pull(Species_ayerbe) %>% 
-  str_replace(" ", "_")
-y_draws_nesting <- y_draws %>% select(all_of(Spp_nesting))
-postHoc_l_nesting <- list(y = y_draws_nesting, covs = Ft_nesting)
-
-# Nest exposure
-Ft_nest_exp <- Ft_spp %>% 
-  filter(!is.na(Nest_exposure)) %>% 
-  select(Species_ayerbe, Nest_exposure)
-Spp_nest_exp <- Ft_nest_exp %>% pull(Species_ayerbe) %>% 
-  str_replace(" ", "_")
-y_draws_nest_exp <- y_draws %>% select(all_of(Spp_nest_exp))
-postHoc_l_nest_exp <- list(y = y_draws_nest_exp, covs = Ft_nest_exp)
+# >Trait models -----------------------------------------------------------
+## Traits by hypothesis group (user, 2026-12-16): every trait gets a single-trait model (the main result), and each group in Joint_groups also enters one joint model, Joint_<group>, replacing the earlier single 13-trait joint model (16 coefficients on 97 species, every 95% interval spanning 0); eye size stays single-trait only
+# Generation length sits with reproduction, apart from body size (Spearman 0.89 with body mass on the 97 well-detected species); migration was examined and dropped (82 resident, 6 long-distance and 9 partial migrants among the 97, the partial migrants mostly open-country birds resident in Colombia); habitat density stays in specialization for now; Parker et al.'s edge share was not added (conceptually close to habitat density); nest enclosure is the mean of a species' nest classes scored 1 (open) to 3 (enclosed), kept numeric
+# Clutch_mean rather than BirdLife's Clutch_bl (more species; r = 0.85); the nest-site count is Sheard et al. 2024 first (every location across three handbooks) rather than BIRDBASE first (r = 0.78)
+Trait_groups <- list(Mobility = c("Body_size", "HWI"), Resource_use = c("Diet_breadth", "Trophic.Level", "Beak_size", "Beak_shape", "Foraging_stratum"), Specialization = c("Habitat.Density", "Forest_specialization", "Habitat_breadth", "Elev_range", "Range.Size", "Sensitivity_mh"), Reproduction = c("Gen_length", "Clutch_mean", "Nest_ground_bush", "Nest_locs_multi", "Nest_exposure"), Eye_size = "Eye_resid")
+Joint_groups <- c("Mobility", "Resource_use", "Specialization", "Reproduction")
+# One trait model per element, named by its trait (single-trait models) or Joint_<group>
+Trait_models <- c(as.list(set_names(unlist(Trait_groups, use.names = FALSE))), set_names(Trait_groups[Joint_groups], paste0("Joint_", Joint_groups)))
+## Data list required by postHocLM for each model: the species with every trait of the model (postHocLM cannot accept missing covariates) and their occupancy-draw columns; each assignment is one line, as Prior_sensitivity.R re-evaluates these lines on their own
+postHoc_data <- map(Trait_models, \(traits) { covs <- Ft_spp %>% select(Species_ayerbe, all_of(traits)) %>% filter(if_all(all_of(traits), \(x) !is.na(x))); list(y = y_draws[, str_replace(as.character(covs$Species_ayerbe), " ", "_")], covs = covs) })
+postHoc_forms <- map(Trait_models, \(traits) reformulate(traits))
 
 # Examine correlations ----------------------------------------------------
-# Morphology
-Ft_spp %>% 
-  select(all_of(covariates_morph), Mass, Tarsus.Length, Tail.Length) %>%
-  GGally::ggcorr(label = T, label_size = 2, label_round = 2, hjust = 0.75, size = 3, layout.exp = 1.01)
-
-# Genearl life-history covariates (categorical)
-if(FALSE){
-  Ft_spp %>% 
-    select(all_of(covariates_lh)) %>% 
-    GGally::ggpairs()
-}
-
-# Specialization covariates
-Ft_spp %>% 
-  select(Species_ayerbe, all_of(covariates_specialization), Ecological_specialization) %>% 
+# Numeric traits of every group (the categorical ones enter the joint models' GVIF check)
+Ft_spp %>%
+  select(all_of(unlist(Trait_groups, use.names = FALSE))) %>%
+  select(where(is.numeric)) %>%
   GGally::ggcorr(label = T, label_size = 2, label_round = 2, hjust = 0.75, size = 3, layout.exp = 1.01)
 
 # Run model ---------------------------------------------------------------
-## One trait model per group of traits; each data list pairs a trait table with the occupancy-draw columns of its species
-# Morph variables: Mass + HWI + Tarsus.Length + Tail.Length + Beak_size + Beak_shape
-Morph_form <- as.formula(paste("~" , paste(covariates_morph, collapse = " + ")))
-# Lh vars: Range.Size + Elev_range + Habitat.Density + Migration + Trophic.Level
-lh_form <- as.formula(paste("~" , paste(covariates_lh, collapse = " + ")))
-specialization_form <- as.formula(paste("~" , paste(covariates_specialization, collapse = " + ")))
-Nesting_form <- as.formula(paste("~" , paste(covariates_nest_loc, collapse = " + ")))
-postHoc_forms <- list(Morphology = Morph_form, Eye_size = ~Eye_resid, Life_history = lh_form, Specialization = specialization_form, Clutch_size = ~Clutch_mean, Nest_location = Nesting_form, Nest_exposure = ~Nest_exposure)
-postHoc_data <- list(Morphology = postHoc_l_morph, Eye_size = postHoc_l_eye, Life_history = postHoc_l_lh, Specialization = postHoc_l_lh, Clutch_size = postHoc_l_clutch, Nest_location = postHoc_l_nesting, Nest_exposure = postHoc_l_nest_exp)
 # postHocLM pairs trait rows with occupancy-draw columns by position, so the species must match in the same order
 iwalk(postHoc_data, \(d, nm) if (!identical(str_replace(as.character(d$covs$Species_ayerbe), " ", "_"), colnames(d$y))) stop(nm, ": trait-table species do not match the occupancy-draw columns"))
 
-## Every model for each contrast, swapping in that contrast's draws for the same species
+## Every trait model (the data lists and formulas of the Trait models section) for each contrast, swapping in that contrast's draws for the same species
 postHoc_fits <- map(y_draws_l, \(y_contrast) imap(postHoc_data, \(d, nm) postHocLM(formula = postHoc_forms[[nm]], data = list(y = y_contrast[, colnames(d$y)], covs = d$covs))))
 
 # Plot --------------------------------------------------------------------
@@ -344,25 +370,49 @@ plot_half_eye <- function(df, y_var, N_species = length(N_det), Intercept = FALS
     guides(fill = "none")
 }
 
-## Posterior of every coefficient, one plot per contrast x model
-iwalk(postHoc_fits, \(fits, contrast) iwalk(fits, \(fit, nm) {
+## Posterior of every coefficient of the joint models, one plot per contrast and group (the single-trait models are in the coefficient plot below)
+iwalk(postHoc_fits, \(fits, contrast) iwalk(fits[str_starts(names(fits), "Joint_")], \(fit, nm) {
   print(format.for.plotting(fit$beta.samples) %>% plot_half_eye(y_var = param, N_species = nrow(postHoc_data[[nm]]$covs)) + labs(subtitle = paste(contrast, nm, sep = ": ")))
 }))
 
 # Save summary ------------------------------------------------------------
-# One row per contrast x trait-model coefficient (posterior mean, 95% CrI, P(>0)) with the number of species and the median Bayesian R2, read by the progress report; the file name carries the occupancy fit's name so a summary is never attributed to another fit
+# One row per contrast x trait-model coefficient (posterior mean, 95% CrI, P(>0)) with the number of species and the median Bayesian R2; Model = the trait of a single-trait model or Joint_<group>. The file name carries the occupancy fit's name so a summary is never attributed to another fit
 postHoc_summary <- imap(postHoc_fits, \(fits, contrast) imap(fits, \(fit, nm) {
-  posthoc_fit_summary(fit, postHoc_data[[nm]]$covs) %>% mutate(Contrast = contrast, Model = nm, .before = 1)
+  posthoc_fit_summary(fit, postHoc_data[[nm]]$covs) %>% mutate(Contrast = contrast, Model = nm, Structure = model_structure(nm), .before = 1)
 }) %>% list_rbind()) %>%
   list_rbind() %>%
   mutate(across(c(Mean, Lower, Upper, P_positive, Bayes_R2), \(x) round(x, 3)))
-write_csv(postHoc_summary, paste0("Derived/Excels/postHoc/postHoc_traits_", sub("\\.rds$", "", basename(Occ_mod_path)), ".csv"))
+write_csv(postHoc_summary, paste0("Derived/Excels/postHoc/postHoc_trait_models_", sub("\\.rds$", "", basename(Occ_mod_path)), ".csv"))
 
-## Coefficient plot of every trait model by contrast (the progress report draws the same plot), named after the occupancy fit
+## Coefficient plot of the single-trait and joint models by contrast, named after the occupancy fit
 dir.create("Figures/postHoc_traits", showWarnings = FALSE)
-postHoc_plot <- plot_posthoc_traits(postHoc_summary)
-ggsave(paste0("Figures/postHoc_traits/postHoc_traits_", sub("\\.rds$", "", basename(Occ_mod_path)), ".png"), postHoc_plot, width = 9, height = 6, bg = "white")
+postHoc_plot <- plot_single_joint(postHoc_summary)
+ggsave(paste0("Figures/postHoc_traits/postHoc_trait_models_", sub("\\.rds$", "", basename(Occ_mod_path)), ".png"), postHoc_plot, width = 13, height = 7, bg = "white")
 print(postHoc_plot)
+
+# Phylogenetic signal in trait-model residuals ----
+### postHocLM treats species as independent, so shared ancestry is the main unmodeled confounder: Pagel's lambda of each species' posterior-mean residual, per contrast and trait model, with the contrast itself (no traits) as the baseline
+## The single-trait models' residuals still hold the phylogenetically structured signal of every trait left out, so their CrIs are the most likely to be too narrow: if their residuals show no signal they stay the primary result, and if only the joint model's do, the joint model becomes it (user, 2026-12-15)
+if (run_phylo_signal) {
+  Tree <- birdtree_for_species(names(y_draws), Tree_path, Taxonomy_path)
+  phylo_signal <- imap(postHoc_fits, \(fits, contrast) {
+    baseline <- pagel_lambda(colMeans(y_draws_l[[contrast]]), Tree) %>% mutate(Model = "No traits", Structure = "None", .before = 1)
+    resid <- imap(fits, \(fit, nm) {
+      # Posterior mean over draws of each species' residual (its contrast draw minus the model's fitted value in that draw)
+      stopifnot(identical(dim(fit$y.hat.samples), dim(postHoc_data[[nm]]$y)))
+      x <- set_names(colMeans(as.matrix(y_draws_l[[contrast]][, colnames(postHoc_data[[nm]]$y)]) - fit$y.hat.samples), colnames(postHoc_data[[nm]]$y))
+      pagel_lambda(x, Tree) %>% mutate(Model = nm, Structure = model_structure(nm), .before = 1)
+    }) %>% list_rbind()
+    bind_rows(baseline, resid) %>% mutate(Contrast = contrast, .before = 1)
+  }) %>%
+    list_rbind() %>%
+    mutate(across(c(Lambda, LogL, LogL0, P_value), \(x) round(x, 3)))
+  write_csv(phylo_signal, paste0("Derived/Excels/postHoc/postHoc_phylo_signal_", sub("\\.rds$", "", basename(Occ_mod_path)), ".csv"))
+  # Range of lambda and number of models with P < 0.05 by structure and contrast
+  phylo_signal %>%
+    summarize(N_models = n(), Lambda_min = min(Lambda), Lambda_max = max(Lambda), N_P_below_0.05 = sum(P_value < 0.05), .by = c(Contrast, Structure)) %>%
+    print(n = Inf)
+}
 
 # Trait attenuation by species subset ----
 # Rare species' habitat effects are mostly shrunk to the community mean, so adding them should pull trait coefficients toward 0 (Jeff Doser's point); each subset's trait models are refit from the same occupancy draws, with traits kept on the full set's scale so coefficients are comparable across subsets
@@ -380,12 +430,12 @@ if (run_attenuation) {
     keep <- names(N_det)[N_det >= cutoff]
     imap(y_draws_l, \(y_contrast, contrast) imap(postHoc_data, \(d, nm) {
       sub <- posthoc_subset_fit(y_contrast, d, postHoc_forms[[nm]], keep)
-      posthoc_fit_summary(sub$fit, sub$covs) %>% mutate(Cutoff = cutoff, Species_in_set = length(keep), Contrast = contrast, Model = nm, .before = 1)
+      posthoc_fit_summary(sub$fit, sub$covs) %>% mutate(Cutoff = cutoff, Species_in_set = length(keep), Contrast = contrast, Model = nm, Structure = model_structure(nm), .before = 1)
     }) %>% list_rbind()) %>% list_rbind()
   }) %>%
     list_rbind() %>%
     mutate(across(c(Mean, Lower, Upper, P_positive, Bayes_R2), \(x) round(x, 3)))
-  attenuation_name <- paste0("postHoc_traits_attenuation_split_", sub("\\.rds$", "", basename(Occ_mod_path)))
+  attenuation_name <- paste0("postHoc_trait_models_attenuation_", sub("\\.rds$", "", basename(Occ_mod_path)))
   write_csv(attenuation_summary, paste0("Derived/Excels/postHoc/", attenuation_name, ".csv"))
 
   ## Each trait coefficient against the number of species in the subset (log axis): line = posterior mean, band = 95% CrI, one point per subset, filled where the 95% CrI excludes zero
@@ -395,16 +445,17 @@ if (run_attenuation) {
            Excludes_zero = Lower > 0 | Upper < 0,
            # Compared habitat (panel) and silvopasture type (color)
            Comparison = if_else(str_detect(Contrast, "pasture$"), "vs. pasture", "vs. forest") %>% fct_relevel("vs. pasture"),
-           Series = recode(str_extract(Contrast, "^[A-Za-z]+"), Lf = "Live fences", Dt = "Dispersed trees") %>% fct_relevel("Live fences", "Dispersed trees"))
-  # Ribbons and lines take the series color; points are filled with it only where the CrI excludes zero
+           Series = recode(str_extract(Contrast, "^[A-Za-z]+"), Lf = "Live fences", Dt = "Dispersed trees") %>% fct_relevel("Live fences", "Dispersed trees"),
+           Structure = factor(Structure, levels = c("Single", "Joint"), labels = c("Single-trait model", "Joint model")))
+  # Ribbons and lines take the series color and lines the model structure's linetype; points are filled with the color only where the CrI excludes zero
   attenuation_layers <- list(
     geom_hline(yintercept = 0, linetype = "dashed"),
-    geom_ribbon(aes(ymin = Lower, ymax = Upper, fill = Series), alpha = 0.15, color = NA),
-    geom_line(aes(color = Series)),
+    geom_ribbon(aes(ymin = Lower, ymax = Upper, fill = Series, group = interaction(Series, Structure)), alpha = 0.1, color = NA),
+    geom_line(aes(color = Series, linetype = Structure)),
     geom_point(aes(color = Series), shape = 21, fill = "white", size = 1, data = \(d) filter(d, !Excludes_zero)),
     geom_point(aes(color = Series, fill = Series), shape = 21, size = 1.3, data = \(d) filter(d, Excludes_zero)),
     scale_x_log10(breaks = map_int(Attenuation_labeled_cutoffs, \(cutoff) sum(N_det >= cutoff))),
-    labs(x = "Species in the subset (log scale)", y = "Trait coefficient (posterior mean, 95% CrI)", color = NULL, fill = NULL),
+    labs(x = "Species in the subset (log scale)", y = "Trait coefficient (posterior mean, 95% CrI)", color = NULL, fill = NULL, linetype = NULL),
     theme(legend.position = "bottom", strip.text = element_text(size = 9), axis.text = element_text(size = 8))
   )
   # Every coefficient, one panel per trait, the two comparisons side by side
@@ -424,6 +475,81 @@ if (run_attenuation) {
     facet_wrap(~ Panel, scales = "free_y", ncol = 2, labeller = as_labeller(\(x) str_remove(x, " \\|.*$")))
   ggsave(paste0("Figures/postHoc_traits/", attenuation_name, "_excl0.png"), attenuation_plot_excl0, width = 9, height = 1 + 2.3 * ceiling(n_distinct(attenuation_excl0$Panel) / 2), bg = "white")
   print(attenuation_plot_excl0)
+}
+
+# Phylogenetic trait regression ----
+### Every trait model and contrast refit per occupancy draw with phylogenetically correlated residuals (configuration and rationale at the top); "Independent" fixes lambda at 0 with the same procedure, the bridge to postHocLM
+if (run_phylo_regression) {
+  Trees <- birdtree_for_species(names(y_draws), Trees_path, Taxonomy_path)
+  Mcc_tree <- birdtree_for_species(names(y_draws), Mcc_tree_path, Taxonomy_path)
+  n_draws <- nrow(y_draws)
+  Lambda_species <- names(N_det)[N_det >= Lambda_min_detections]
+  # Once per species set, reseeded so each set's results do not depend on which sets run before it
+  walk(Phylo_min_detections, \(min_det) {
+    set.seed(Phylo_seed)
+    set_suffix <- if (min_det > 1) paste0("_min", min_det) else ""
+    set_data <- map(postHoc_data, \(d) { keep <- colnames(d$y) %in% names(N_det)[N_det >= min_det]; list(y = d$y[, keep], covs = droplevels(d$covs[keep, ]) %>% mutate(across(where(is.numeric), \(x) as.numeric(scale(x))))) })
+    # One tree per draw, every tree used once before any is reused, in random order
+    draw_tree <- sample(rep_len(sample(length(Trees)), n_draws))
+    phylo_coefs <- imap(set_data, \(d, nm) {
+      spp <- colnames(d$y)
+      covs <- d$covs %>% mutate(across(where(is.matrix), as.numeric)) %>% select(-Species_ayerbe) %>% as.data.frame() %>% `rownames<-`(spp)
+      trees_model <- map(Trees[draw_tree], \(tree) ape::keep.tip(tree, spp))
+      well_detected <- spp %in% Lambda_species
+      imap(y_draws_l, \(y_contrast, contrast) {
+        y <- as.matrix(y_contrast[, spp])
+        lambda <- lambda_bootstrap(colMeans(y)[well_detected], covs[well_detected, , drop = FALSE], postHoc_forms[[nm]], Mcc_tree, n_draws)
+        fit_draws <- \(lambdas) map(seq_len(n_draws), \(i) phylo_draw_coefs(y[i, ], covs, postHoc_forms[[nm]], trees_model[[i]], lambdas[i])) %>% reduce(rbind)
+        list(Lambda = lambda$lambda, Lambda_boot = lambda$boot, Phylogenetic = fit_draws(lambda$boot), Independent = fit_draws(rep(0, n_draws)))
+      })
+    })
+    saveRDS(phylo_coefs, paste0("Derived/Rdata/postHoc_traits/phylo_regression_draws_", sub("\\.rds$", "", basename(Occ_mod_path)), set_suffix, ".rds"))
+
+    ## One row per contrast x trait model x method x coefficient (mean, 95% and 90% intervals and share > 0 of the pooled draws), with lambda's estimate and bootstrap 95% interval among the well-detected species
+    phylo_summary <- imap(phylo_coefs, \(by_contrast, nm) imap(by_contrast, \(res, contrast) map(c("Phylogenetic", "Independent"), \(method) {
+      b <- res[[method]]
+      tibble(Contrast = contrast, Model = nm, Structure = model_structure(nm), Method = method, Term = colnames(b), Mean = colMeans(b), Lower = apply(b, 2, quantile, 0.025), Upper = apply(b, 2, quantile, 0.975), Lower90 = apply(b, 2, quantile, 0.05), Upper90 = apply(b, 2, quantile, 0.95), P_positive = colMeans(b > 0), N_species = ncol(set_data[[nm]]$y), N_lambda_species = sum(colnames(set_data[[nm]]$y) %in% Lambda_species),
+             Lambda = if (method == "Phylogenetic") res$Lambda else 0, Lambda_lower = if (method == "Phylogenetic") quantile(res$Lambda_boot, 0.025) else 0, Lambda_upper = if (method == "Phylogenetic") quantile(res$Lambda_boot, 0.975) else 0)
+    }) %>% list_rbind()) %>% list_rbind()) %>%
+      list_rbind() %>%
+      mutate(across(c(Mean, Lower, Upper, Lower90, Upper90, P_positive, Lambda, Lambda_lower, Lambda_upper), \(x) round(x, 3)))
+    write_csv(phylo_summary, paste0("Derived/Excels/postHoc/postHoc_phylo_regression_", sub("\\.rds$", "", basename(Occ_mod_path)), set_suffix, ".csv"))
+
+    ## Bridge check against postHocLM refit on the same species and standardization, then lambda by contrast and structure
+    posthoc_lm <- imap(y_draws_l, \(y_contrast, contrast) imap(set_data, \(d, nm) {
+      sub <- posthoc_subset_fit(y_contrast, d, postHoc_forms[[nm]], colnames(d$y))
+      posthoc_fit_summary(sub$fit, sub$covs) %>% mutate(Contrast = contrast, Model = nm, Structure = model_structure(nm), Method = "postHocLM", .before = 1)
+    }) %>% list_rbind()) %>% list_rbind()
+    bridge <- inner_join(filter(phylo_summary, Method == "Independent"), posthoc_lm, by = c("Contrast", "Model", "Term"), suffix = c("", "_lm"))
+    cat("\nSpecies with >=", min_det, "visits with a detection; Independent (lambda = 0) vs postHocLM:", nrow(bridge), "coefficients; max |mean difference|", max(abs(bridge$Mean - bridge$Mean_lm)), "; median width ratio", round(median((bridge$Upper - bridge$Lower) / (bridge$Upper_lm - bridge$Lower_lm)), 3), "\n")
+    phylo_summary %>%
+      filter(Method == "Phylogenetic") %>%
+      distinct(Contrast, Structure, Model, Lambda, Lambda_lower, Lambda_upper) %>%
+      summarize(N_models = n(), Lambda_min = min(Lambda), Lambda_median = median(Lambda), Lambda_max = max(Lambda), .by = c(Contrast, Structure)) %>%
+      print(n = Inf)
+
+    ## Coefficients of the three methods side by side, one column per contrast, single-trait models above and the joint model below; points filled where the 95% interval excludes 0
+    method_colors <- c("postHocLM" = "grey40", "Independent (lambda = 0)" = "#2166ac", "Phylogenetic" = "#b2182b")
+    phylo_plot <- bind_rows(phylo_summary, select(posthoc_lm, Contrast, Model, Structure, Method, Term, Mean, Lower, Upper)) %>%
+      filter(Term != "(Intercept)") %>%
+      mutate(Method = factor(recode(Method, Independent = "Independent (lambda = 0)"), levels = names(method_colors)),
+             Contrast = factor(posthoc_contrast_labels[Contrast], levels = posthoc_contrast_labels),
+             Structure = factor(Structure, levels = c("Single", "Joint"), labels = c("Single-trait models", "Joint model")),
+             Label = coalesce(posthoc_term_labels[Term], Term),
+             Trait = fct_rev(factor(Label, levels = unique(Label))),
+             Fill = replace(Method, Lower <= 0 & Upper >= 0, NA)) %>%
+      ggplot(aes(x = Mean, y = Trait, color = Method)) +
+      geom_vline(xintercept = 0, linetype = "dashed", color = "grey60") +
+      geom_linerange(aes(xmin = Lower, xmax = Upper), position = position_dodge(width = 0.7, orientation = "y")) +
+      geom_point(aes(fill = Fill), shape = 21, size = 1.4, position = position_dodge(width = 0.7, orientation = "y")) +
+      scale_color_manual(values = method_colors) +
+      scale_fill_manual(values = method_colors, na.value = "white", guide = "none") +
+      facet_grid(Structure ~ Contrast, scales = "free_y", space = "free_y") +
+      labs(x = "Trait coefficient (logit-scale habitat contrast per SD of the trait, or vs. the reference level)", y = NULL, color = NULL) +
+      theme(legend.position = "bottom", strip.text = element_text(size = 9), axis.text = element_text(size = 7))
+    ggsave(paste0("Figures/postHoc_traits/postHoc_phylo_regression_", sub("\\.rds$", "", basename(Occ_mod_path)), set_suffix, ".png"), phylo_plot, width = 13, height = 11, bg = "white")
+    print(phylo_plot)
+  })
 }
 
 # Inspect Threatened species ------------------------------------------------------
