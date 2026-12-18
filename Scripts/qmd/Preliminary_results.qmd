@@ -30,21 +30,23 @@ library(tidyverse)
 library(knitr)
 source("Scripts/spOcc_fns.R")
 
-# Three fits with silvopasture split into live fence and dispersed trees, an all-species fit wherever one exists: the DAG base model on the 97 most-detected species (habitat contrasts, species effects), the habitat-conversion model with every habitat interaction except time on the retired 275-species set (surrounding-silvopasture figure; no 271-species version yet), and the base model plus habitat by time on all 271 species, with ring silvopasture cover and inverse-gamma(1, 0.1) variance priors (time figure, NMDS and trait models); to switch fits, change these paths and rerun the marginal-effects, NMDS and post-hoc trait scripts on them so the figure and table paths below exist
+# Two fits with silvopasture split into live fence and dispersed trees: the base model plus habitat by time on all 271 species, with ring silvopasture cover and inverse-gamma(1, 0.1) variance priors (habitat contrasts at the mean survey date, species effects, time figure, NMDS and trait models), and the habitat-conversion model with every habitat interaction except time on the retired 275-species set (surrounding-silvopasture figure; no 271-species version yet); to switch fits, change these paths and rerun the marginal-effects, NMDS and post-hoc trait scripts on them so the figure and table paths below exist
 model_paths <- c(
-  base = "Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_f2_inits_2026-11-27.rds",
   conversion = "Derived/Rdata/Model_output/Temporal/Occ_mod_275spp_full1500_f300_cw_split_f2_inits_2026-11-28.rds",
-  # Fitted on the remote; only its summary is on the laptop
+  # Fit on the remote; only its summary and slim copy (coefficient draws and design matrix) are on the laptop
   time = "Derived/Rdata/Model_output/Temporal/Occ_mod_271spp_add_split_year_f2_inits_ring_pr_2026-12-04.rds"
 )
-# Summary of the 97-species habitat-by-time fit, for the sentence comparing its pasture trend with the 271-species fit's
+# Summaries of the 97-species habitat-by-time fits on the earlier inputs and on the current inputs and priors, for the sentence tracing the pasture trend's reversal in the 271-species fit
 time_97_summary_path <- fit_summary_path("Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_year_f2_inits_2026-11-28.rds")
-# Each fit's saved summary (community-level draws and convergence), so only the base model's ~2 GB fit is read (for the species-level effects)
+time_97_new_summary_path <- fit_summary_path("Derived/Rdata/Model_output/Temporal/Occ_mod_97spp_add_split_year_f2_inits_ring_pr_2026-12-15.rds")
+# Each fit's saved summary (community-level draws and convergence)
 summary_paths <- fit_summary_path(model_paths) |> set_names(names(model_paths))
 # Species with P(live fence > dispersed trees) at or above this value, or at or below one minus it, are named in the text
 split_p_strong <- 0.9
-# Stacked list the multi-season list was built from (one row per surveyed location x survey period), for the data summary and the covariate scales
-stacked_list_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_97_lc2711.rds"
+# Understory insectivores at forest points (forest-only model, 3 km landscape canopy; older guild membership and inputs, refit pending), for the groups-of-conservation-concern subsection
+ui_summary_path <- "Derived/Rdata/Model_output/Temporal/Forest_groups/Summaries/Occ_mod_26spp_Understory_insect_forest_f1_ring_ig_igteam_gbreed_ch50_soe3000_2026-12-02_summary.rds"
+# Stacked list the 271-species multi-season list was built from (one row per surveyed location x survey period), for the data summary, the detection counts and the covariate scales
+stacked_list_path <- "Derived/Rdata/Model_input/Stacked/msOcc_l_meta_271_dat0212.rds"
 # Landscape metrics (survey ID to location code) and the wrangling repo's site table (silvopasture type per location), for the live fence / dispersed trees split of the data summary
 lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 site_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Site_covs.csv"
@@ -54,7 +56,7 @@ ssp_canopy_path <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
 traits_path <- "../Fd-pd/Derived/Functional_traits_ch1.csv"
 # Habitats are compared at a distance to the forest edge each one's data support, as in the marginal-effects figures: pasture and the two silvopasture types at this shared distance outside forest (m; no pasture point lies closer than ~33 m to forest), forest at its median depth inside forest (computed below)
 ref_open_m <- 100
-# Trait models: the main-text figure uses the subset of species of the 271-species fit detected on at least this many visits (the 97-species set), from the attenuation table below
+# Trait models: the main-text results are the phylogenetic trait models on the species of the 271-species fit detected on at least this many visits (the 97-species set)
 trait_cutoff <- 19
 nmds_tag <- "add_split_year_f2_inits_ring_pr_271"
 nmds_cache_path <- paste0("Derived/Rdata/nmds/nmds_habitat_", nmds_tag, "_posterior_K50_dim3_distavg.rds")
@@ -68,22 +70,31 @@ fig_paths <- c(
   map_colombia = "Figures/Map_sampling/Map_sampling_meta_colombia.png",
   map_inset = "Figures/Map_sampling/Map_sampling_meta_inset.png",
   map_legend = "Figures/Map_sampling/Map_sampling_meta_legend.png",
-  # Marginal-effects figures (Run_set = "lc2711"): habitat contrasts from the base model and surrounding silvopasture from the habitat-conversion model (97 species), time from the base model plus habitat by time (271 species)
-  habitat = "Figures/Marginal_effects/Base_model/97spp/marginal_add_split_97_habitat_split.png",
+  # Simplified causal diagram with each model's adjustment set, from the DAG script
+  dag = "Figures/DAGs/dag_report_simple.png",
+  # Marginal-effects figures (Run_set = "lc2711"): habitat contrasts and time from the base model plus habitat by time (271 species), surrounding silvopasture from the habitat-conversion model (275 species)
+  habitat = "Figures/Marginal_effects/Base_model/271spp/marginal_add_split_year_271_habitat_split.png",
   time = "Figures/Marginal_effects/Base_model/271spp/marginal_add_split_year_271_habitat_split_year_cont.png",
   ssp_cover = "Figures/Marginal_effects/Habitat_conversion/275spp/marginal_full1500_f300_cw_split_275_habitat_split_ssp_cw.png",
   nmds = paste0("Figures/NMDS_meta/nmds_habitat_", nmds_tag, "_posterior_no_text.png"),
-  # Trait attenuation (supplement): trait coefficients refit on nested species subsets of the 271-species fit, only the coefficients whose 95% CrI excludes zero in some subset, written by the post-hoc trait script
-  attenuation = paste0("Figures/postHoc_traits/postHoc_traits_attenuation_split_", sub("\\.rds$", "", basename(model_paths[["time"]])), "_excl0.png")
+  # Trait attenuation (supplement): every trait model (single-trait and joint) refit with postHocLM on nested species subsets of the 271-species fit, only the trait-by-comparison panels whose 95% CrI excludes zero in some subset, written by the post-hoc trait script
+  attenuation = paste0("Figures/postHoc_traits/postHoc_trait_models_attenuation_", sub("\\.rds$", "", basename(model_paths[["time"]])), "_excl0.png")
 )
-attenuation_path <- paste0("Derived/Excels/postHoc/postHoc_traits_attenuation_split_", sub("\\.rds$", "", basename(model_paths[["time"]])), ".csv")
+attenuation_path <- paste0("Derived/Excels/postHoc/postHoc_trait_models_attenuation_", sub("\\.rds$", "", basename(model_paths[["time"]])), ".csv")
+# Main-text trait results: the post-hoc trait script's phylogenetic regression on the well-detected species (single-trait models in the text and figure, the joint model in the supplement), with 90% bounds for the figures' thick bars
+phylo_path <- paste0("Derived/Excels/postHoc/postHoc_phylo_regression_", sub("\\.rds$", "", basename(model_paths[["time"]])), "_min", trait_cutoff, ".csv")
+# The pruned BirdTree trees the phylogenetic regression draws from (wrangling repo, one Newick tree per line), counted for the methods text
+trees_path <- "../Ssp-bird-data-wrangling/Derived/BirdTree_1000_trees.tre"
 # include_graphics() below skips its own existence check (it resolves paths from the project root, pandoc from this file's folder), so check here
-needed <- c(fig_paths, summary_paths, time_97_summary_path, attenuation_path)
+# The DAG script's adjustment-set checks: each model's covariates against the simplified and full diagrams, and the forest-point model under the three river scenarios
+dag_sets_path <- "Derived/Excels/Other/DAG_report_adjustment_sets.csv"
+dag_river_path <- "Derived/Excels/Other/DAG_river_checks.csv"
+needed <- c(fig_paths, dag_sets_path, dag_river_path, summary_paths, ui_summary_path, slim_fit_path(model_paths[["time"]]), time_97_summary_path, time_97_new_summary_path, attenuation_path, phylo_path, trees_path)
 if (!all(file.exists(needed))) stop("Missing file(s): ", paste(needed[!file.exists(needed)], collapse = ", "))
 # NMDS draws with stress at or below the first value (degenerate) or above the second (not interpretable) are dropped, as in the NMDS script
 nmds_stress_limits <- c(0.01, 0.2)
-# Trait coefficients with P(>0) at or above this value, or at or below one minus it, are named in the text as the clearest tendencies (the figure colours those whose 95% CrI excludes zero)
-trait_p_strong <- 0.9
+# Trait coefficients are named in the text when their 95% CrI excludes zero and, separately, when only their 90% CrI does (the figure colors both, darker for 95%)
+trait_ci_weak <- 0.9
 
 split_labels <- c(Pastizales = "Pasture", Live_fence = "Live fence", Dispersed_trees = "Dispersed trees", Bosque = "Forest")
 type_terms <- c(Live_fence = "Habitat_splitLive_fence", Dispersed_trees = "Habitat_splitDispersed_trees")
@@ -91,13 +102,11 @@ migration_labels <- c(Long_distance = "Long-distance migrant", Partial = "Partia
 ```
 
 ```{r}
-#| label: extract-base-fit
-#| cache: true
-#| cache.extra: !expr model_paths[["base"]]
-# The cache key includes the fit path, so switching models re-extracts rather than reusing the old fit; keep only the pieces the report needs, since the fit is ~2 GB
-fit <- readRDS(model_paths[["base"]])
-base_fit <- list(beta = as.matrix(fit$beta.samples), n_factors = ncol(as.matrix(fit$lambda.samples)) / length(fit$sp.names), n_post = fit$n.post, n_chains = fit$n.chains, y = fit$y, sp_names = fit$sp.names)
-rm(fit); invisible(gc())
+#| label: slim-fit
+# Species-level coefficient draws and the occupancy design matrix from the fit's slim copy (~55 MB; the full fit stays on the remote)
+fit <- readRDS(slim_fit_path(model_paths[["time"]]))
+base_fit <- list(beta = as.matrix(fit$beta.samples), X = fit$X, n_chains = fit$n.chains, sp_names = fit$sp.names)
+rm(fit)
 ```
 
 ```{r}
@@ -108,7 +117,13 @@ Ft <- read_csv(traits_path, show_col_types = FALSE) %>% mutate(Species = str_rep
 
 # Formatting helpers: posterior mean with 95% CrI, the posterior probability that a quantity is positive, and whether the 95% CrI excludes zero
 fmt_ci <- function(x, digits = 2) sprintf(paste0("%.", digits, "f (95%% CrI %.", digits, "f to %.", digits, "f)"), mean(x), quantile(x, 0.025), quantile(x, 0.975))
+# The same inside parentheses, so estimates are not nested in a second pair: "0.16, 95% CrI -0.18 to 0.50"
+fmt_in <- function(x, digits = 2) sprintf(paste0("%.", digits, "f, 95%% CrI %.", digits, "f to %.", digits, "f"), mean(x), quantile(x, 0.025), quantile(x, 0.975))
 fmt_p <- function(x) sprintf("%.2f", mean(x > 0))
+# Numbers rounded to digits places, with values that round to zero printed as "0" rather than "-0.00" or "0.00"
+fmt_num <- function(x, digits = 2) { s <- sprintf(paste0("%.", digits, "f"), x); if_else(as.numeric(s) == 0, "0", s) }
+# Estimate, 95% CrI and P(>0) in one parenthesis: "0.89 (95% CrI 0.61 to 1.18; P(>0) = 1.00)"
+fmt_cip <- function(x, digits = 2) sprintf(paste0("%.", digits, "f (95%% CrI %.", digits, "f to %.", digits, "f; P(>0) = %s)"), mean(x), quantile(x, 0.025), quantile(x, 0.975), fmt_p(x))
 excl0 <- function(x) quantile(x, 0.025) > 0 | quantile(x, 0.975) < 0
 # Year-group codes ("13-14", "19") to calendar years ("2013-14", "2019")
 year_label <- function(code) str_replace_all(code, "(^|-)(\\d{2})", "\\120\\2") %>% str_replace("-20", "-")
@@ -121,10 +136,13 @@ n_visits <- sum(!is.na(stacked$y[1, , ]))
 n_periods <- n_distinct(paste(covs$Year_grp, covs$Season))
 years <- range(as.numeric(paste0("20", str_extract(covs$Year_grp, "^\\d{2}"))), as.numeric(paste0("20", str_extract(covs$Year_grp, "\\d{2}$"))))
 n_species <- length(base_fit$sp_names)
-min_detections <- min(apply(base_fit$y, 1, sum, na.rm = TRUE))
 n_species_all <- summaries$time$n_species
-# Convergence: the largest community-level Rhat of the two 97-species fits, and the 271-species fit's community-level parameters with Rhat >= 1.1 (named in the text) and the largest Rhat of the rest
-max_rhat_97 <- summaries$base$max_comm_rhat
+stopifnot(n_species == n_species_all)
+# Visits with a detection per species, by name (the fit puts its anchor species first)
+n_det <- apply(stacked$y, 1, sum, na.rm = TRUE)[base_fit$sp_names]
+stopifnot(!anyNA(n_det))
+n_factors <- nrow(summaries$time$loadings_by_factor)
+# Convergence: the 271-species fit's community-level parameters with Rhat >= 1.1 (named in the text) and the largest Rhat of the rest
 # The 275-species habitat-conversion fit's community-level silvopasture-cover terms (main effect and its habitat interactions), the terms its figure shows
 n_species_conv <- summaries$conversion$n_species
 rhat_conv_ssp <- summaries$conversion$rhat$beta.comm[str_detect(summaries$conversion$occ_terms, "Ssp_cw")]
@@ -132,8 +150,11 @@ rhat_271 <- summaries$time$rhat[c("beta.comm", "tau.sq.beta", "alpha.comm", "tau
 rhat_271_high <- rhat_271[rhat_271 >= 1.1]
 # The text names these two as the community-level occupancy and detection intercepts, so stop if a different set fails
 stopifnot(length(rhat_271_high) == 2, all(c("beta.comm1", "alpha.comm1") %in% names(rhat_271_high)))
-draws_per_model <- unique(map_dbl(summaries, \(s) s$mcmc[["n.chains"]] * s$mcmc[["n.post"]]))
-stopifnot(length(draws_per_model) == 1)
+# MCMC settings, shared by both fits
+mcmc <- unique(map(summaries, "mcmc"))
+stopifnot(length(mcmc) == 1)
+mcmc <- mcmc[[1]]
+draws_per_model <- mcmc[["n.chains"]] * mcmc[["n.post"]]
 # First survey year of pasture, and the silvopasture location-periods surveyed before it, for the data-scope sentence
 start_year <- as.numeric(paste0("20", str_extract(covs$Year_grp, "^\\d{2}")))
 first_pasture_year <- min(start_year[covs$Habitat == "Pastizales"])
@@ -157,8 +178,8 @@ row_covs <- row_keys %>%
 stopifnot(!anyNA(row_covs))
 occ_sd <- c(Ssp_cw = sd(row_covs$Ssp_cw), Year_cont = sd(row_covs$Survey_date))
 
-## Community-level habitat effects from the base model (logit scale; relative to pasture, other covariates at their means); forest contrasts compare forest at its reference depth with the open habitats at their reference distance
-bc <- summaries$base$draws$beta.comm
+## Community-level habitat effects at the mean survey date from the habitat-by-time model (logit scale; relative to pasture, other covariates at their means); forest contrasts compare forest at its reference depth with the open habitats at their reference distance
+bc <- summaries$time$draws$beta.comm
 lf_vs_pasture <- bc[, "Habitat_splitLive_fence"]
 dt_vs_pasture <- bc[, "Habitat_splitDispersed_trees"]
 forest_vs_pasture <- bc[, "Habitat_splitBosque"] + d_in * bc[, "Dist_inside"] - d_open * bc[, "Dist_open"]
@@ -177,12 +198,37 @@ occ_split <- list(
   Dispersed_trees = rowMeans(plogis(b0 + coef_draws("Habitat_splitDispersed_trees") + open_dist)),
   Forest = rowMeans(plogis(b0 + coef_draws("Habitat_splitBosque") + d_in * coef_draws("Dist_inside")))
 )
-split_tau_median <- apply(summaries$base$draws$tau.sq.beta[, type_terms], 2, median)
+## Share of the forest bird community supported by silvopasture: forest species are those whose forest specialization (the trait table's rank-weighted share of wooded habitats) exceeds forest_spec_min, a definition independent of the occupancy model (a model-based one, P(forest > pasture) >= 0.9, picked 264 of 271 species, since pooling pulls nearly every species toward the community's forest effect); within each draw, their summed predicted occupancy probability in each silvopasture type divided by their sum in forest, i.e. the expected number of forest species at a silvopasture location as a share of that at a forest location (same reference conditions as above)
+forest_spec_min <- 0.75
+psi_hab <- list(
+  Live_fence = plogis(b0 + coef_draws("Habitat_splitLive_fence") + open_dist),
+  Dispersed_trees = plogis(b0 + coef_draws("Habitat_splitDispersed_trees") + open_dist),
+  Forest = plogis(b0 + coef_draws("Habitat_splitBosque") + d_in * coef_draws("Dist_inside")),
+  Pasture = plogis(b0 + open_dist)
+)
+forest_spec <- Ft$Forest_specialization[match(base_fit$sp_names, Ft$Species)]
+forest_sp <- !is.na(forest_spec) & forest_spec > forest_spec_min
+n_spec_missing <- sum(is.na(forest_spec))
+forest_share <- map(psi_hab[c("Live_fence", "Dispersed_trees")], \(p) rowSums(p[, forest_sp]) / rowSums(psi_hab$Forest[, forest_sp]))
+fmt_pct <- function(x) sprintf("%.0f%% (95%% CrI %.0f to %.0f%%)", 100 * mean(x), 100 * quantile(x, 0.025), 100 * quantile(x, 0.975))
+split_tau_median <- apply(summaries$time$draws$tau.sq.beta[, type_terms], 2, median)
 stopifnot(split_tau_median[["Habitat_splitDispersed_trees"]] > 3 * split_tau_median[["Habitat_splitLive_fence"]])
+## Why the live-fence variance is small: live-fence locations differ from pasture locations in rainfall and woody canopy height within 1.5 km, so the species' own slopes on those covariates carry most of the species' differences between the two habitats
+# Mean of each standardized covariate over the surveyed location-periods of each habitat (the fit's design matrix)
+Xm <- matrix(base_fit$X, ncol = dim(base_fit$X)[3], dimnames = list(NULL, dimnames(base_fit$X)[[3]]))
+Xm <- Xm[complete.cases(Xm), ]
+X_hab <- case_when(Xm[, "Habitat_splitLive_fence"] == 1 ~ "Live_fence", Xm[, "Habitat_splitDispersed_trees"] == 1 ~ "Dispersed_trees", Xm[, "Habitat_splitBosque"] == 1 ~ "Bosque", .default = "Pastizales")
+cov_by_hab <- sapply(split(as.data.frame(Xm), X_hab), colMeans)
+# Among-species SD of the posterior-mean habitat coefficient, and of the mean predicted logit-scale difference from pasture over the surveyed locations with every covariate at its observed values (spatial effect excluded)
+beta_mean <- sapply(colnames(Xm), \(term) colMeans(coef_draws(term)))
+lp_by_hab <- sapply(split(seq_len(nrow(Xm)), X_hab), \(i) colMeans(Xm[i, , drop = FALSE] %*% t(beta_mean)))
+sd_coef <- c(Live_fence = sd(beta_mean[, "Habitat_splitLive_fence"]), Dispersed_trees = sd(beta_mean[, "Habitat_splitDispersed_trees"]))
+sd_total <- c(Live_fence = sd(lp_by_hab[, "Live_fence"] - lp_by_hab[, "Pastizales"]), Dispersed_trees = sd(lp_by_hab[, "Dispersed_trees"] - lp_by_hab[, "Pastizales"]))
+# The text states that live fences are drier and lower in canopy height than pasture, and that the total differences vary about as much for both types, so stop if that changes
+stopifnot(cov_by_hab["Tot_prec", "Live_fence"] < cov_by_hab["Tot_prec", "Pastizales"] - 0.5, cov_by_hab["Height_h1500", "Live_fence"] < cov_by_hab["Height_h1500", "Pastizales"] - 0.5, abs(sd_total[["Live_fence"]] / sd_total[["Dispersed_trees"]] - 1) < 0.25)
 
 ## Species-level effects of each silvopasture type vs pasture, with the number of visits with a detection
 type_sp <- map(type_terms, coef_draws)
-n_det <- apply(base_fit$y, 1, sum, na.rm = TRUE)
 species_tbl <- imap(type_sp, \(d, type) tibble(Species = base_fit$sp_names, Type = type, Mean = colMeans(d), Lower = apply(d, 2, quantile, 0.025), Upper = apply(d, 2, quantile, 0.975), P_positive = colMeans(d > 0), N_det = n_det)) %>%
   list_rbind() %>%
   left_join(select(Ft, Species, Migration_avo, Iucn_red_list), by = "Species") %>%
@@ -197,7 +243,8 @@ sp_line <- function(sp) {
 type_rank <- function(sp) species_tbl %>% mutate(Rank = rank(-Mean), .by = Type) %>% filter(Species == sp) %>% with(setNames(Rank, Type))
 striata_rank <- type_rank("Setophaga_striata")
 rank_text <- function(r) if (r == 1) "the largest" else paste("the", scales::ordinal(r), "largest")
-migrants <- filter(species_tbl, Migration_avo == "Long_distance") %>% select(Species_label, Type, Mean) %>% pivot_wider(names_from = Type, values_from = Mean) %>% arrange(desc(Live_fence + Dispersed_trees))
+# Long-distance migrants detected on at least trait_cutoff visits (the rarer ones' estimates are mostly the community mean)
+migrants <- filter(species_tbl, Migration_avo == "Long_distance", N_det >= trait_cutoff) %>% select(Species_label, Type, Mean) %>% pivot_wider(names_from = Type, values_from = Mean) %>% arrange(desc(Live_fence + Dispersed_trees))
 # Near Threatened or above, other than the Blackpoll Warbler, which has its own sentence
 threatened <- species_tbl %>% filter(Iucn_red_list != "LC", Species != "Setophaga_striata") %>% distinct(Species, Species_label, Iucn_red_list)
 # Per-species difference between live fence and dispersed trees (logit), from each species' two coefficients
@@ -212,6 +259,12 @@ split_lean <- function(favours_lf) {
 lean_lf <- split_lean(TRUE)
 lean_dt <- split_lean(FALSE)
 
+## Understory insectivores: community-level means of the forest-point model's occupancy coefficients
+ui <- readRDS(ui_summary_path)
+ui_b <- ui$draws$beta.comm
+# The text names Year_cont as clearly positive and silvopasture cover as unclear, so stop if that changes
+stopifnot(quantile(ui_b[, "Year_cont"], 0.025) > 0, !excl0(ui_b[, "Ssp_cw_ring"]))
+
 ## Habitat interactions from the habitat-conversion model: each habitat's slope (pasture's, plus each other habitat's difference from it) and the differences themselves, per SD of the covariate
 cc <- summaries$conversion$draws$beta.comm
 slopes_by_habitat <- function(b, cov) {
@@ -220,45 +273,72 @@ slopes_by_habitat <- function(b, cov) {
 }
 ssp_c <- slopes_by_habitat(cc, "Ssp_cw")
 time_d <- slopes_by_habitat(summaries$time$draws$beta.comm, "Year_cont")
-time_97_pasture <- readRDS(time_97_summary_path)$draws$beta.comm[, "Year_cont"]
+time_97 <- readRDS(time_97_summary_path)
+time_97_pasture <- time_97$draws$beta.comm[, "Year_cont"]
+n_species_97 <- time_97$n_species
+time_97_new_pasture <- readRDS(time_97_new_summary_path)$draws$beta.comm[, "Year_cont"]
 # The interaction paragraphs state these directions in words, so stop if they change
 # The text says no habitat showed a clear slope, so stop if any P(>0) leaves 0.2-0.8
 stopifnot(all(map_dbl(c(list(ssp_c$pasture), ssp_c$slope), \(s) between(mean(s > 0), 0.2, 0.8))))
-stopifnot(quantile(time_d$pasture, 0.025) > 0, !excl0(time_d$diff$Live_fence), quantile(time_d$diff$Dispersed_trees, 0.975) < 0, quantile(time_d$diff$Bosque, 0.975) < 0, quantile(time_d$slope$Live_fence, 0.025) > 0, quantile(time_d$slope$Bosque, 0.025) > 0, !excl0(time_d$slope$Dispersed_trees), quantile(time_97_pasture, 0.975) < 0)
+stopifnot(quantile(time_d$pasture, 0.025) > 0, !excl0(time_d$diff$Live_fence), quantile(time_d$diff$Dispersed_trees, 0.975) < 0, quantile(time_d$diff$Bosque, 0.975) < 0, quantile(time_d$slope$Live_fence, 0.025) > 0, quantile(time_d$slope$Bosque, 0.025) > 0, !excl0(time_d$slope$Dispersed_trees), quantile(time_97_pasture, 0.975) < 0, quantile(time_97_new_pasture, 0.025) > 0)
 
-## Post-hoc trait models: each silvopasture type vs pasture and vs forest
-attenuation_all <- read_csv(attenuation_path, show_col_types = FALSE)
-posthoc_all <- filter(attenuation_all, Cutoff == trait_cutoff)
-stopifnot(unique(posthoc_all$Species_in_set) == n_species)
-posthoc_terms <- filter(posthoc_all, Term != "(Intercept)")
-n_traits <- n_distinct(posthoc_terms$Trait)
-n_trait_models <- n_distinct(posthoc_terms$Model)
+## Post-hoc trait models: phylogenetic regression of each silvopasture type's effect vs pasture and vs forest on the traits, on the well-detected species (one model per trait in the main text, the joint model in the supplement)
+phylo_all <- read_csv(phylo_path, show_col_types = FALSE) %>% filter(Method == "Phylogenetic", Term != "(Intercept)")
+posthoc_terms <- filter(phylo_all, Structure == "Single")
+joint_terms <- filter(phylo_all, Structure == "Joint")
+n_trait_species <- max(posthoc_terms$N_species)
+# On the well-detected subset, lambda is estimated from every species in each model
+stopifnot(all(phylo_all$N_lambda_species == phylo_all$N_species))
+n_traits <- n_distinct(posthoc_terms$Model)
+# Joint models, one per hypothesis group (Joint_<group>), top to bottom in the figures; each single-trait model belongs to the group whose joint model holds its terms, and eye size, in no joint model, forms its own block
+joint_order <- paste0("Joint_", c("Mobility", "Resource_use", "Specialization", "Reproduction"))
+stopifnot(setequal(unique(joint_terms$Model), joint_order))
+trait_groups <- distinct(joint_terms, Term, Group = Model)
+posthoc_terms_grouped <- posthoc_terms %>% left_join(trait_groups, by = "Term") %>% mutate(Model = coalesce(Group, "Eye_size"))
+stopifnot(all(posthoc_terms_grouped$Model[is.na(posthoc_terms_grouped$Group)] == "Eye_size"), all(posthoc_terms_grouped$Term[is.na(posthoc_terms_grouped$Group)] == "Eye_resid"))
+# Species in each joint model (those with every trait of its group), and Pagel's lambda of the joint models' residuals by comparison
+joint_n <- range(joint_terms$N_species)
+joint_lambda <- joint_terms %>% mutate(Comparison = str_extract(Contrast, "(pasture|forest)$")) %>% distinct(Comparison, Contrast, Model, Lambda) %>% summarise(Min = min(Lambda), Max = max(Lambda), .by = Comparison) %>% with(set_names(map2(Min, Max, c), Comparison))
+n_trees <- length(readLines(trees_path))
+# Range of Pagel's lambda (residuals, estimated among the well-detected species) over the single-trait models, per contrast
+lambda_range <- posthoc_terms %>% distinct(Contrast, Model, Lambda) %>% summarise(Min = min(Lambda), Max = max(Lambda), .by = Contrast) %>% with(set_names(map2(Min, Max, c), Contrast))
 contrast_labels <- posthoc_contrast_labels
 # Display labels for the trait terms (shared functions file), used in the text and the trait figure
 term_labels <- posthoc_term_labels
-# Per contrast: coefficients whose 95% CrI excludes zero, the R2 range, and the clearest tendencies as "label (mean, CrI; P(>0))" phrases, strongest first
-trait_summary <- map(set_names(names(contrast_labels)), \(ct) {
-  x <- filter(posthoc_terms, Contrast == ct)
-  strong <- x %>%
-    filter(P_positive >= trait_p_strong | P_positive <= 1 - trait_p_strong) %>%
-    arrange(desc(abs(P_positive - 0.5))) %>%
-    mutate(Label = str_replace(term_labels[Term], "^(\\w)", tolower), Text = sprintf("%s (%.2f, 95%% CrI %.2f to %.2f; P(>0) = %.2f)", Label, Mean, Lower, Upper, P_positive))
-  r2 <- filter(posthoc_all, Contrast == ct) %>% distinct(Model, Bayes_R2) %>% pull(Bayes_R2)
-  list(n_excl0 = sum(x$Lower > 0 | x$Upper < 0), n_terms = nrow(x), r2 = range(r2), strong = strong, text = if (nrow(strong)) as.character(knitr::combine_words(strong$Text)) else "none")
+# As "label (mean, 95% interval; P(>0))" phrases, strongest first
+trait_phrases <- function(x) {
+  x <- x %>% arrange(desc(abs(P_positive - 0.5))) %>% mutate(Label = str_replace(term_labels[Term], "^(\\w)", tolower), Text = paste0(Label, " (", fmt_num(Mean), ", 95% interval ", fmt_num(Lower), " to ", fmt_num(Upper), "; P(>0) = ", sprintf("%.2f", P_positive), ")"))
+  if (nrow(x)) as.character(knitr::combine_words(x$Text)) else "none"
+}
+# Sentence naming, per silvopasture type, the coefficients whose 90% but not 95% interval excludes zero
+weak_sentence <- function(lf, dt) {
+  if (lf$n_excl90 + dt$n_excl90 == 0) return(paste0("No other coefficient's ", 100 * trait_ci_weak, "% interval excluded zero."))
+  paste0("Coefficients whose ", 100 * trait_ci_weak, "% but not 95% interval excluded zero were, for live fences, ", lf$text90, "; and for dispersed trees, ", dt$text90, ".")
+}
+# Per contrast: the coefficients whose 95% interval excludes zero and those whose 90% but not 95% interval does
+trait_summary_of <- function(terms) map(set_names(names(contrast_labels)), \(ct) {
+  x <- filter(terms, Contrast == ct)
+  excl95 <- filter(x, Lower > 0 | Upper < 0)
+  excl90 <- filter(x, !(Lower > 0 | Upper < 0), Lower90 > 0 | Upper90 < 0)
+  list(n_excl0 = nrow(excl95), n_excl90 = nrow(excl90), n_terms = nrow(x), text95 = trait_phrases(excl95), text90 = trait_phrases(excl90))
 })
+trait_summary <- trait_summary_of(posthoc_terms)
+joint_summary <- trait_summary_of(joint_terms)
 # The Takeaways bullet on traits states these patterns in words, so stop if the trait results change
 trait_excl0 <- \(ct, term, sign) with(filter(posthoc_terms, Contrast == ct, Term == term), if (sign > 0) Lower > 0 else Upper < 0)
-stopifnot(trait_summary$Lf_vs_pasture$n_excl0 == 0, trait_summary$Dt_vs_pasture$n_excl0 == 1, trait_excl0("Dt_vs_pasture", "Diet_breadth", 1),
-          trait_summary$Lf_vs_forest$n_excl0 == 5, trait_excl0("Lf_vs_forest", "Habitat.DensityOpen", 1), trait_excl0("Lf_vs_forest", "Habitat.DensitySemi_open", 1), trait_excl0("Lf_vs_forest", "Forest_specialization", -1), trait_excl0("Lf_vs_forest", "Nest_exposure", -1), trait_excl0("Lf_vs_forest", "Eye_resid", -1),
-          trait_summary$Dt_vs_forest$n_excl0 == 1, trait_excl0("Dt_vs_forest", "Habitat.DensitySemi_open", 1))
-# Model names with their species counts, for the trait figure caption
-model_labels <- c(Morphology = "morphology", Eye_size = "eye size", Life_history = "life history", Specialization = "specialization", Clutch_size = "clutch size", Nest_location = "nest location", Nest_exposure = "nest enclosure")
+trait_excl90_only <- \(ct) filter(posthoc_terms, Contrast == ct, !(Lower > 0 | Upper < 0), Lower90 > 0 | Upper90 < 0)$Term
+stopifnot(trait_summary$Lf_vs_pasture$n_excl0 == 0, trait_summary$Dt_vs_pasture$n_excl0 == 0, setequal(trait_excl90_only("Dt_vs_pasture"), c("Diet_breadth", "Foraging_stratum")), all(filter(posthoc_terms, Contrast == "Dt_vs_pasture", Term %in% c("Diet_breadth", "Foraging_stratum"))$Mean > 0),
+          trait_summary$Lf_vs_forest$n_excl0 == 5, trait_excl0("Lf_vs_forest", "Habitat.DensityOpen", 1), trait_excl0("Lf_vs_forest", "Habitat.DensitySemi_open", 1), trait_excl0("Lf_vs_forest", "Elev_range", 1), trait_excl0("Lf_vs_forest", "Forest_specialization", -1), trait_excl0("Lf_vs_forest", "Nest_exposure", -1),
+          trait_summary$Dt_vs_forest$n_excl0 == 1, trait_excl0("Dt_vs_forest", "Habitat.DensitySemi_open", 1),
+          all(map_int(joint_summary, "n_excl0") == 0), all(joint_lambda$pasture == 0))
+# Traits with data for fewer than all the well-detected species, with their species counts, for the trait figure caption
+trait_n_text <- posthoc_terms %>% distinct(Model, N_species, .keep_all = TRUE) %>% filter(N_species < n_trait_species) %>% with(paste(str_replace(term_labels[Term], "^(\\w)", tolower), N_species))
 # Trait attenuation (supplement): the species subsets, and the coefficients shown (95% CrI excluding zero in at least one subset for at least one contrast)
+attenuation_all <- read_csv(attenuation_path, show_col_types = FALSE)
 attenuation <- filter(attenuation_all, Term != "(Intercept)")
 attenuation_sets <- distinct(attenuation, Cutoff, Species_in_set) %>% arrange(Species_in_set)
 # Panels shown: trait-by-comparison (vs pasture, vs forest) pairs in which either silvopasture type's CrI excludes zero in some subset, as in the trait script's trimmed figure
 n_attenuation_shown <- attenuation %>% mutate(Comparison = str_extract(Contrast, "(pasture|forest)$")) %>% filter(any(Lower > 0 | Upper < 0), .by = c(Term, Comparison)) %>% distinct(Term, Comparison) %>% nrow()
-model_n_text <- distinct(filter(posthoc_all, Contrast == "Lf_vs_pasture"), Model, N_species) %>% arrange(match(Model, posthoc_model_order)) %>% with(paste0(model_labels[Model], " ", N_species))
 
 ## NMDS
 nmds <- readRDS(nmds_cache_path)
@@ -287,17 +367,35 @@ nmds_wide_text <- nmds_outside %>%
 
 ## Background and goals
 
-Silvopastoral systems, which combine trees and shrubs with pasture, are promoted in Colombia as a way to make cattle ranching more productive while retaining biodiversity. This report summarizes recent results on how bird occupancy and community composition in two types of silvopasture (live fences and dispersed trees) compare with those in conventional monoculture pasture and in forest. It has four goals: (1) to estimate how occupancy differs among monoculture pasture, live fences, dispersed trees and forest; (2) to ask whether silvopasture has maintained bird occupancy over the survey period, relative to pasture and forest; (3) to ask whether silvopasture in the surrounding landscape (within 300 m) raises occupancy in nearby monoculture pasture and forest; and (4) to describe how community composition differs among the four habitats.
+Silvopastoral systems, which combine trees and shrubs with pasture, are promoted in Colombia as a way to make cattle ranching more productive while retaining biodiversity. This report summarizes recent results on how bird occupancy and community composition in two types of silvopasture (live fences and dispersed trees) compare with those in conventional monoculture pasture and in forest. It has five goals: (1) to estimate how occupancy differs among monoculture pasture, live fences, dispersed trees, forest fragments and riparian forest; (2) to ask how bird occupancy has changed over the `r years[2] - years[1]`-year study period, and whether some habitats retain their birds over time better than others; (3) to understand whether silvopasture in the surrounding landscape (within 300 m) raises occupancy in the local habitat (where birds were surveyed); (4) to describe how community composition differs among habitats; and (5) to identify which types of species benefit from silvopasture, using their functional traits.
 
-The data come from the Sustainable Cattle Ranching project and partner monitoring in the department of Meta only (@fig-map): `r n_locations` unique point-count locations (`r n_loc_hab["Pastizales"]` in pasture, `r n_loc_hab["Live_fence"]` in live fences, `r n_loc_hab["Dispersed_trees"]` in dispersed trees and `r n_loc_hab["Bosque"]` in forest) surveyed across `r n_periods` survey periods between `r years[1]` and `r years[2]`, for `r format(n_visits, big.mark = ",")` point-count visits in total. Each period is one year group, split into an early and a late round where a location was revisited more than 80 days after its first visit. The habitats surveyed changed over time (@tbl-scope): forest was surveyed throughout, whereas pasture and silvopasture were surveyed almost only from `r first_pasture_year` onward (silvopasture also at `r n_ssp_early` location-periods in `r ssp_early_years`).
+The data come from the Sustainable Cattle Ranching project and partner monitoring in the department of Meta only (@fig-map): `r n_locations` unique point-count locations (`r n_loc_hab["Pastizales"]` in pasture, `r n_loc_hab["Live_fence"]` in live fences, `r n_loc_hab["Dispersed_trees"]` in dispersed trees and `r n_loc_hab["Bosque"]` in forest) surveyed across `r n_periods` survey periods between `r years[1]` and `r years[2]`, for `r format(n_visits, big.mark = ",")` point-count visits in total. Each period is one year group; where a location was revisited more than 80 days after its first visit, the revisit forms a second round of that year group. The habitats surveyed changed over time (@tbl-scope): forest was surveyed throughout, whereas pasture and silvopasture were surveyed almost exclusively from `r first_pasture_year` onward (silvopasture also at `r n_ssp_early` location-periods in `r ssp_early_years`).
 
-I fitted hierarchical multi-species occupancy models to two species sets: the `r n_species` species detected on at least `r min_detections` visits, a set small enough to fit on a laptop, and all `r n_species_all` species detected at least once. Each species has its own coefficients, drawn from a community-level distribution, so species with few detections borrow strength from the community (partial pooling).
+I fit hierarchical multi-species occupancy models to all `r n_species` species detected in the study. These models assume that each species' coefficients are drawn from a normal distribution shared by all species (the community distribution), so information is shared among species (partial pooling). Data-sparse species can therefore be included: they borrow information from the rest of the community, while their limited data give them little influence on the community-level parameters (mean and variance) and wide credible intervals around their own estimates.
 
-The base model includes every covariate that the study's causal diagram requires to estimate the effect of local habitat. Occupancy depends on habitat (pasture, live fences, dispersed trees, forest), annual precipitation, distance to the forest edge (separate slopes outside and inside forest), canopy-weighted silvopasture cover within 300 m, forest cover within 300 m, canopy cover and woody canopy height within 1.5 km (with their interaction) and survey date. A spatial random effect built from `r base_fit$n_factors` latent spatial factors links nearby locations. Detection depends on whether the point is in forest, the start time of the point count, the probability of breeding activity on the survey date, the day of the survey, and observer team (a random effect).
+The base model includes every covariate that the study's causal diagram requires to estimate the effect of local habitat. Occupancy depends on habitat (pasture, live fences, dispersed trees, forest), annual precipitation, distance to the forest edge (separate slopes outside and inside forest), canopy-weighted silvopasture cover within 300 m, forest cover within 300 m, canopy cover and woody canopy height within 1.5 km (plus their interaction) and survey date. A spatial random effect built from `r n_factors` latent spatial factors links nearby locations. Detection depends on whether the point is in forest, the start time of the point count, the probability of breeding activity on the survey date, the day of the survey, and a random effect of observer team in each year group.
 
-Two further models address goals 2 and 3. The first adds a habitat-by-survey-date interaction to the base model. The second, the habitat-conversion model, lets the effects of precipitation, canopy cover within 1.5 km and silvopasture cover within 300 m differ by habitat; only its silvopasture-cover interaction is reported here. The three models differ in their data. The base model uses the `r n_species` species, and the habitat-conversion model uses `r n_species_conv` species on earlier inputs (an all-species set since rebuilt as the current `r n_species_all`). The habitat-by-survey-date model, which also provides the community-composition results, uses all `r n_species_all` species and two input updates: one partner's records corrected for whether each detection fell inside the 50 m point-count radius, and silvopasture cover measured in the ring from 50 to 300 m around each point. It also has less diffuse priors on the among-species variances (inverse-gamma(1, 0.1)).
+```{r}
+#| label: dag-checks
+# The causal-diagram paragraph states these verdicts in words, so stop if they change: the all-sites model's covariates suffice without rivers but not once rivers are in the diagram (and do with them), the forest-point model's suffice, and the forest-point model is valid only in the first river scenario (riparian label without error, buffer streams only through land cover), with or without canopy height at the point
+dag_sets <- read_csv(dag_sets_path, show_col_types = FALSE) %>% column_to_rownames("Model")
+dag_river <- read_csv(dag_river_path, show_col_types = FALSE)
+stopifnot(dag_sets["All_sites", "Valid_full_no_river"], !dag_sets["All_sites", "Valid_full_river"], dag_sets["All_sites", "Valid_with_river_added"], dag_sets["Forest_only", "Valid_full_river"],
+          identical(dag_river$Forest_model_valid, c(TRUE, FALSE, FALSE)), identical(dag_river$Valid_without_canopy_height, dag_river$Forest_model_valid))
+```
 
-I fitted all models in a Bayesian framework (`r base_fit$n_chains` chains, `r format(draws_per_model, big.mark = ",")` posterior draws kept per model). In the `r n_species`-species model, every community-level parameter had Rhat ≤ `r sprintf("%.2f", max_rhat_97)`. In the `r n_species_all`-species model, every community-level parameter had Rhat ≤ `r sprintf("%.2f", max(rhat_271[rhat_271 < 1.1]))` except the community-level occupancy and detection intercepts (Rhat `r sprintf("%.2f", rhat_271_high[["beta.comm1"]])` and `r sprintf("%.2f", rhat_271_high[["alpha.comm1"]])`), so the level of its predicted occupancy is less certain than its slopes and contrasts. In the habitat-conversion model, the community-level silvopasture-cover terms had not fully converged (Rhat up to `r sprintf("%.2f", max(rhat_conv_ssp))`). I report effects as posterior means with 95% credible intervals (CrI) on the logit (log-odds) scale, with the posterior probability that the effect is positive, P(\>0).
+The covariates come from a causal diagram (directed acyclic graph) of how local habitat, the surrounding landscape, precipitation, where points were placed, rivers and occupancy relate (@fig-dag). One diagram serves both the models fit to all sites and the models fit to forest points only, but the two ask different questions and so need different covariates. The all-sites models estimate the effect of local habitat with silvopasture and forest within 300 m and distance to the forest edge held fixed; precipitation, canopy cover and height within 1.5 km, survey date and the spatial random effect close every other path between habitat and occupancy (@fig-dag a). The forest-point models estimate the effect of silvopasture within 300 m on occupancy in forest, with habitat held fixed by fitting to forest points only; they also need forest cover within 300 m, distance inside the forest and whether a river runs past the point (@fig-dag b). Rivers keep the land beside them forested and affect occupancy directly, so they also confound the all-sites habitat contrasts, which do not adjust for them: river presence was recorded only at forest points, as the riparian forest label. I checked the covariates of the forest-point model of all species detected at forest points (an edge indicator and depth beyond the edge zone, forest cover within 300 m, canopy cover and height within 1.5 km, canopy height at the point, riparian forest, precipitation and survey date, plus the spatial random effect) against the full diagram with the dagitty R package. They suffice if the riparian label records river presence without error and streams elsewhere within 300 m affect birds only through land cover; they do not if the label misses rivers or if those streams also affect birds directly. Canopy height at the point is neither needed nor harmful, as silvopasture in the surroundings does not change it.
+
+```{r}
+#| label: fig-dag
+#| fig-cap: "Simplified causal diagram of occupancy, showing the covariates each model adjusts for. (a) Models fit to all sites, whose exposure is local habitat (pasture, live fences, dispersed trees, forest) with silvopasture and forest within 300 m and distance to the forest edge held fixed. (b) Models fit to forest points only, whose exposure is silvopasture within 300 m; fitting to forest points holds local habitat fixed, and river presence is adjusted for through the riparian forest label. Both mediators (yellow) and confounders (green) enter the model as covariates, for different reasons: a mediator lies on a path from habitat to occupancy, so holding it fixed restricts the estimate to the effect of habitat not through the surrounding landscape or the distance to the edge; a confounder causes both the exposure (or a mediator) and occupancy, so it must be adjusted for to avoid bias. Site selection merges two unmeasured causes, where each program placed its points and farmers' land-use decisions. The full diagram also includes habitat structure, observation and streams elsewhere within 300 m; this simplification gives the same verdict on each model's covariates."
+#| out-width: "100%"
+include_graphics(file.path("../..", fig_paths["dag"]), error = FALSE)
+```
+
+The habitat, time, community-composition and trait results all come from the base model with a habitat-by-survey-date interaction added, so its habitat contrasts are those at the mean survey date. Goal 3 uses a second model, the habitat-conversion model, which lets the effects of precipitation, canopy cover within 1.5 km and silvopasture cover within 300 m differ by habitat; only its silvopasture-cover interaction is reported here. It was fit to `r n_species_conv` species on an earlier version of the inputs and priors, and will be refit on the current ones.
+
+I fit both models in a Bayesian framework with the spOccupancy R package: `r mcmc[["n.chains"]]` chains of `r format(mcmc[["n.samples"]], big.mark = ",")` iterations each, discarding the first `r format(mcmc[["n.burn"]], big.mark = ",")` as burn-in and keeping every `r scales::ordinal(mcmc[["n.thin"]])` draw, for `r format(draws_per_model, big.mark = ",")` posterior draws per model. In the habitat-by-survey-date model, every community-level parameter had Rhat ≤ `r sprintf("%.2f", max(rhat_271[rhat_271 < 1.1]))` except the community-level occupancy and detection intercepts (Rhat `r sprintf("%.2f", rhat_271_high[["beta.comm1"]])` and `r sprintf("%.2f", rhat_271_high[["alpha.comm1"]])`), so the level of its predicted occupancy is less certain than its slopes and contrasts. In the habitat-conversion model, the community-level silvopasture-cover terms had not fully converged (Rhat up to `r sprintf("%.2f", max(rhat_conv_ssp))`). I report effects as posterior means with 95% credible intervals (CrI) on the logit (log-odds) scale, with the posterior probability that the effect is positive, P(\>0).
 
 ```{r}
 #| label: fig-map
@@ -325,10 +423,10 @@ include_graphics(file.path("../..", map_file), error = FALSE)
 
 ```{r}
 #| label: tbl-scope
-#| tbl-cap: "Number of point-count locations surveyed in each habitat in each survey period (Meta). The early and late rounds of a year group are visits to the same locations more than 80 days apart."
+#| tbl-cap: "Number of point-count locations surveyed in each habitat in each survey period (Meta). Periods marked 'round 2' are revisits to the same locations within a year group, more than 80 days after the first visit."
 covs %>%
   count(Year_grp, Season, Habitat_split) %>%
-  mutate(Period = paste0(year_label(Year_grp), ", ", tolower(Season)), Habitat = factor(split_labels[as.character(Habitat_split)], levels = split_labels)) %>%
+  mutate(Period = paste0(year_label(Year_grp), if_else(Season == "Late", ", round 2", "")), Habitat = factor(split_labels[as.character(Habitat_split)], levels = split_labels)) %>%
   select(Period, Habitat, n) %>%
   pivot_wider(names_from = Habitat, values_from = n, values_fill = 0, names_sort = TRUE) %>%
   rename(`Survey period` = Period) %>%
@@ -337,87 +435,130 @@ covs %>%
 
 ## Occupancy in pasture, silvopasture and forest
 
-Community-level occupancy was higher in both silvopasture types than in monoculture pasture. In the base model, the community-mean effect relative to pasture was `r fmt_ci(lf_vs_pasture)` for live fences (P(\>0) = `r fmt_p(lf_vs_pasture)`), `r fmt_ci(dt_vs_pasture)` for dispersed trees (P(\>0) = `r fmt_p(dt_vs_pasture)`) and `r fmt_ci(forest_vs_pasture)` for forest (P(\>0) = `r fmt_p(forest_vs_pasture)`). Both silvopasture types were below forest (live fences minus forest `r fmt_ci(lf_vs_forest)`; dispersed trees minus forest `r fmt_ci(dt_vs_forest)`), and the two types did not clearly differ from each other (live fences minus dispersed trees `r fmt_ci(lf_vs_dt)`; P(\>0) = `r fmt_p(lf_vs_dt)`). On the probability scale, the mean predicted occupancy across species was `r fmt_ci(occ_split$Pasture)` in pasture, `r fmt_ci(occ_split$Live_fence)` in live fences, `r fmt_ci(occ_split$Dispersed_trees)` in dispersed trees and `r fmt_ci(occ_split$Forest)` in forest (@fig-habitat).
+Community-level occupancy was higher in both silvopasture types than in monoculture pasture. At the mean survey date, the community-level mean effect relative to pasture was `r fmt_cip(lf_vs_pasture)` for live fences, `r fmt_cip(dt_vs_pasture)` for dispersed trees and `r fmt_cip(forest_vs_pasture)` for forest. Both silvopasture types were below forest (live fences minus forest: `r fmt_in(lf_vs_forest)`; dispersed trees minus forest: `r fmt_in(dt_vs_forest)`). Live fences did not clearly differ from dispersed trees (live fences minus dispersed trees: `r fmt_in(lf_vs_dt)`; P(\>0) = `r fmt_p(lf_vs_dt)`). On the probability scale, the mean predicted occupancy across species was `r fmt_ci(occ_split$Pasture)` in pasture, `r fmt_ci(occ_split$Live_fence)` in live fences, `r fmt_ci(occ_split$Dispersed_trees)` in dispersed trees and `r fmt_ci(occ_split$Forest)` in forest (@fig-habitat).
 
-Species differed far more in their response to dispersed trees than to live fences: the posterior median of the among-species variance of the habitat effect was `r sprintf('%.2f', split_tau_median[["Habitat_splitDispersed_trees"]])` for dispersed trees but `r sprintf('%.2f', split_tau_median[["Habitat_splitLive_fence"]])` for live fences. Live fences thus raised occupancy relative to pasture by a similar amount for most species, so each species' live-fence effect is estimated close to the community mean, whereas dispersed trees favored some species and not others. Comparing the two types species by species, `r lean_dt$n` species were more likely to occupy dispersed trees than live fences (posterior probability of higher occupancy in dispersed trees of at least `r split_p_strong`)`r if (lean_dt$n > 0) paste0(": ", lean_dt$text) else ""`. Another `r lean_lf$n` were more likely to occupy live fences`r if (lean_lf$n > 0) paste0(": ", lean_lf$text) else ""`. An asterisk marks the species whose 95% CrI of the difference excluded zero.
+The among-species variance of the habitat effect was far smaller for live fences than for dispersed trees (posterior medians `r sprintf('%.2f', split_tau_median[["Habitat_splitLive_fence"]])` and `r sprintf('%.2f', split_tau_median[["Habitat_splitDispersed_trees"]])`), but this difference is probably statistical rather than biological. Live-fence locations lie in drier parts of the study area, with lower woody canopy within 1.5 km, than pasture locations (mean standardized annual precipitation `r sprintf('%.2f', cov_by_hab["Tot_prec", "Live_fence"])` vs. `r sprintf('%.2f', cov_by_hab["Tot_prec", "Pastizales"])`; woody canopy height `r sprintf('%.2f', cov_by_hab["Height_h1500", "Live_fence"])` vs. `r sprintf('%.2f', cov_by_hab["Height_h1500", "Pastizales"])`), so the species' own precipitation and canopy-height slopes absorb most of their differences between live fences and pasture, leaving little for the live-fence coefficient. With every covariate at its observed values, the predicted difference from pasture varied about as much among species for live fences as for dispersed trees (among-species SD of the posterior-mean logit-scale difference `r sprintf('%.2f', sd_total[["Live_fence"]])` vs. `r sprintf('%.2f', sd_total[["Dispersed_trees"]])`), whereas the habitat coefficients alone did not (`r sprintf('%.2f', sd_coef[["Live_fence"]])` vs. `r sprintf('%.2f', sd_coef[["Dispersed_trees"]])`). The live-fence coefficient thus estimates a near-uniform shift, and each species' estimate stays close to the community mean. Comparing the two types species by species, `r lean_dt$n` species were more likely to occupy dispersed trees than live fences (posterior probability of higher occupancy in dispersed trees of at least `r split_p_strong`)`r if (lean_dt$n > 0) paste0(": ", lean_dt$text) else ""`. Another `r lean_lf$n` were more likely to occupy live fences`r if (lean_lf$n > 0) paste0(": ", lean_lf$text) else ""`. An asterisk marks the species whose 95% CrI of the difference excluded zero.
 
 ```{r}
 #| label: fig-habitat
-#| fig-cap: !expr paste0("Mean predicted occupancy probability across bird species in monoculture pasture, the two silvopasture types (live fences and dispersed trees) and forest, from the base model. Colored points are posterior medians and bars are 95% credible intervals of the mean across species of each species' predicted occupancy, with ", dist_ref_text, ", other covariates held at their means and the spatial effect at zero. Grey points are the posterior means of individual species.")
+#| fig-cap: !expr paste0("Mean predicted occupancy probability across bird species in monoculture pasture, the two silvopasture types (live fences and dispersed trees) and forest, from the habitat-by-survey-date model fit to all ", n_species, " species, at the mean survey date. Colored points are posterior medians and bars are 95% credible intervals of the mean across species of each species' predicted occupancy, with ", dist_ref_text, ", other covariates held at their means and the spatial effect at zero. Grey points are the posterior means of individual species.")
 #| out-width: "85%"
 include_graphics(file.path("../..", fig_paths["habitat"]), error = FALSE)
 ```
 
-Species-level effects varied around these community means. Because the model pools information across species, each species' estimate is pulled toward the community mean, more strongly for species with few detections. The 95% CrI of the effect relative to pasture lay entirely above zero for `r n_sp_pos[["Live_fence"]]` of `r n_species` species in live fences and `r n_sp_pos[["Dispersed_trees"]]` in dispersed trees, and entirely below zero for `r n_sp_neg[["Live_fence"]]` and `r n_sp_neg[["Dispersed_trees"]]`. The Blackpoll Warbler (*Setophaga striata*), a Nearctic-Neotropical migrant listed as Near Threatened, had `r rank_text(striata_rank[["Live_fence"]])` live-fence effect and `r rank_text(striata_rank[["Dispersed_trees"]])` dispersed-tree effect of the `r n_species` species: `r sp_line("Setophaga_striata")`. The other species listed as Near Threatened by the IUCN were `r paste0("*", threatened$Species_label, "* (", threatened$Iucn_red_list, "): ", map_chr(threatened$Species, sp_line), collapse = "; ")`. Posterior means of the `r nrow(migrants)` long-distance migrants in the model (live fences, dispersed trees) were `r paste0("*", migrants$Species_label, "* (", sprintf("%.2f", migrants$Live_fence), ", ", sprintf("%.2f", migrants$Dispersed_trees), ")", collapse = ", ")`.
+Species-level effects varied around these community means. The 95% CrI of the effect relative to pasture lay entirely above zero for `r n_sp_pos[["Live_fence"]]` of `r n_species` species in live fences and `r n_sp_pos[["Dispersed_trees"]]` in dispersed trees, and entirely below zero for `r n_sp_neg[["Live_fence"]]` and `r n_sp_neg[["Dispersed_trees"]]`, respectively; because the live-fence variance is so small, the live-fence intervals mostly repeat the community mean rather than each species' own data. The Blackpoll Warbler (*Setophaga striata*), a Nearctic-Neotropical migrant listed as Near Threatened, had `r rank_text(striata_rank[["Live_fence"]])` live-fence effect and `r rank_text(striata_rank[["Dispersed_trees"]])` dispersed-tree effect of the `r n_species` species: `r sp_line("Setophaga_striata")`. The other species listed as Near Threatened or above by the IUCN were `r paste0("*", threatened$Species_label, "* (", threatened$Iucn_red_list, "): ", map_chr(threatened$Species, sp_line), collapse = "; ")`. Posterior means of the `r nrow(migrants)` long-distance migrants detected on at least `r trait_cutoff` visits (live fences, dispersed trees) were `r paste0("*", migrants$Species_label, "* (", sprintf("%.2f", migrants$Live_fence), ", ", sprintf("%.2f", migrants$Dispersed_trees), ")", collapse = ", ")`.
+
+### Groups of conservation concern
+
+Separate occupancy models fit only to the Nearctic-Neotropical migrants, on surveys within the non-breeding season (a multi-species model, and single-species models for *S. striata*, *Setophaga ruticilla* and *Piranga rubra*), point the same way. The migrant community used silvopasture more than pasture, with moderate evidence that it used forest more than silvopasture; its occupancy was highest at the forest edge, and there was moderate evidence that it rose with silvopasture cover within 300 m. *S. striata*, the most frequently detected migrant, used silvopasture more than both pasture and forest, and was the only migrant whose occupancy clearly responded to woody canopy cover in the surrounding landscape (declining as cover increased). These models treat silvopasture as one habitat and still use the earlier land-cover classification; they will be refit on the current inputs.
+
+Understory insectivores were modeled separately at forest points only, with a model of the `r ui$n_species` species in the guild that included distance inside forest, forest cover within 300 m, silvopasture cover in the ring from 50 to 300 m, landscape canopy cover and height within 3 km, local canopy height, riparian forest, precipitation and survey date. Silvopasture around forest points did not clearly change their occupancy (per SD of cover: `r fmt_in(ui_b[, "Ssp_cw_ring"])`; P(\>0) = `r fmt_p(ui_b[, "Ssp_cw_ring"])`). Their occupancy tended to be higher with more forest within 300 m (`r fmt_in(ui_b[, "Forest_300"])`; P(\>0) = `r fmt_p(ui_b[, "Forest_300"])`) and in riparian forest (`r fmt_in(ui_b[, "Riparian"])`; P(\>0) = `r fmt_p(ui_b[, "Riparian"])`), and rose over the study period (per SD of survey date: `r fmt_in(ui_b[, "Year_cont"])`; P(\>0) = `r fmt_p(ui_b[, "Year_cont"])`). This fit uses an earlier guild membership and the earlier inputs, and will be refit on the current ones.
 
 ## Has silvopasture maintained occupancy over time?
 
-In fragmented landscapes, communities may still be paying an extinction debt, which would appear as declining occupancy over the survey period. Instead, in the `r n_species_all`-species base model with a habitat-by-survey-date interaction, occupancy rose in every habitat except dispersed trees, where it was flat (@fig-time). Per 1 SD of survey date (`r round(occ_sd["Year_cont"], 1)` years), the slope in pasture was `r fmt_ci(time_d$pasture)` (P(\>0) = `r fmt_p(time_d$pasture)`). Relative to the pasture slope, the trend did not clearly differ in live fences (difference `r fmt_ci(time_d$diff$Live_fence)`, P(\>0) = `r fmt_p(time_d$diff$Live_fence)`) and was less positive in dispersed trees (`r fmt_ci(time_d$diff$Dispersed_trees)`, P(\>0) = `r fmt_p(time_d$diff$Dispersed_trees)`) and forest (`r fmt_ci(time_d$diff$Bosque)`, P(\>0) = `r fmt_p(time_d$diff$Bosque)`). The resulting slopes were `r fmt_ci(time_d$slope$Live_fence)` in live fences, `r fmt_ci(time_d$slope$Dispersed_trees)` in dispersed trees and `r fmt_ci(time_d$slope$Bosque)` in forest. These trends are provisional. The same model fitted to the `r n_species` most-detected species on the earlier inputs showed occupancy declining in pasture (slope `r fmt_ci(time_97_pasture)`), and I have not yet tested whether the reversal comes from the added species or from the updated inputs and priors.
+The temporal persistence of biological communities is complicated in dynamic agricultural landscapes, where colonization increases with habitat amount and quality (e.g., through reforestation), while communities may still be paying an extinction debt from past deforestation. In the habitat-by-survey-date model, occupancy rose in every habitat except dispersed trees, where it was flat (@fig-time). Per 1 SD of survey date (`r round(occ_sd["Year_cont"], 1)` years), the slope in pasture was `r fmt_cip(time_d$pasture)`. Relative to the pasture slope, the trend did not clearly differ in live fences (difference `r fmt_in(time_d$diff$Live_fence)`; P(\>0) = `r fmt_p(time_d$diff$Live_fence)`) and was less positive in dispersed trees (`r fmt_in(time_d$diff$Dispersed_trees)`; P(\>0) = `r fmt_p(time_d$diff$Dispersed_trees)`) and forest (`r fmt_in(time_d$diff$Bosque)`; P(\>0) = `r fmt_p(time_d$diff$Bosque)`). The resulting slopes were `r fmt_ci(time_d$slope$Live_fence)` in live fences, `r fmt_ci(time_d$slope$Dispersed_trees)` in dispersed trees and `r fmt_ci(time_d$slope$Bosque)` in forest. These trends are provisional. The same model fit to the `r n_species_97` most-detected species on the earlier inputs showed occupancy declining in pasture (slope `r fmt_in(time_97_pasture)`), but refit on the current inputs and priors it showed pasture occupancy rising (`r fmt_in(time_97_new_pasture)`), so the reversal comes from the updated inputs and priors rather than from the added species.
 
 ```{r}
 #| label: fig-time
-#| fig-cap: !expr paste0("Mean predicted occupancy across species in each habitat (posterior median and 95% credible band) by survey date, from the base model with a habitat-by-survey-date interaction fitted to all ", n_species_all, " species. Each curve spans the values observed in that habitat; other covariates are held at their means, with ", dist_ref_text, ", and the spatial effect at zero.")
+#| fig-cap: !expr paste0("Mean predicted occupancy across species in each habitat (posterior median and 95% credible band) by survey date, from the base model with a habitat-by-survey-date interaction fit to all ", n_species, " species. Each curve spans the values observed in that habitat; other covariates are held at their means, with ", dist_ref_text, ", and the spatial effect at zero.")
 #| out-width: "70%"
 include_graphics(file.path("../..", fig_paths["time"]), error = FALSE)
 ```
 
-## Does silvopasture benefit pasture and forest?
+## Does silvopasture in the surrounding landscape raise local occupancy?
 
-Silvopasture in the surrounding 300 m did not clearly change occupancy in any habitat. In the habitat-conversion model (`r n_species_conv` species), the effect of canopy-weighted silvopasture cover within 300 m differs by habitat, with forest cover within 300 m held constant, so that more silvopasture nearby means less pasture rather than less forest. Per 1 SD of silvopasture canopy cover (`r round(occ_sd["Ssp_cw"], 1)` percentage points), the slope was `r fmt_ci(ssp_c$pasture)` in pasture (P(\>0) = `r fmt_p(ssp_c$pasture)`), `r fmt_ci(ssp_c$slope$Live_fence)` in live fences (P(\>0) = `r fmt_p(ssp_c$slope$Live_fence)`), `r fmt_ci(ssp_c$slope$Dispersed_trees)` in dispersed trees (P(\>0) = `r fmt_p(ssp_c$slope$Dispersed_trees)`) and `r fmt_ci(ssp_c$slope$Bosque)` in forest (P(\>0) = `r fmt_p(ssp_c$slope$Bosque)`; @fig-ssp-cover). These terms had not fully converged (Rhat up to `r sprintf("%.2f", max(rhat_conv_ssp))`), so this result is provisional. At silvopasture points, the cover also includes the point's own patch; later fits avoid this by measuring cover in the ring from 50 to 300 m.
+Silvopasture in the surrounding 300 m did not clearly change local occupancy in any habitat. The habitat-conversion model (`r n_species_conv` species) lets the effect of canopy-weighted silvopasture cover within 300 m differ by habitat, with forest cover within 300 m held constant, so that more silvopasture nearby means less pasture rather than less forest. Per 1 SD of silvopasture canopy cover (`r round(occ_sd["Ssp_cw"], 1)` percentage points), the slope was `r fmt_cip(ssp_c$pasture)` in pasture, `r fmt_cip(ssp_c$slope$Live_fence)` in live fences, `r fmt_cip(ssp_c$slope$Dispersed_trees)` in dispersed trees and `r fmt_cip(ssp_c$slope$Bosque)` in forest (@fig-ssp-cover): all four were close to zero and similar to each other. These terms had not fully converged (Rhat up to `r sprintf("%.2f", max(rhat_conv_ssp))`), so this result is provisional. At silvopasture points, the cover also includes the point's own patch; later fits avoid this by measuring cover in the ring from 50 to 300 m.
 
 ```{r}
 #| label: fig-ssp-cover
-#| fig-cap: !expr paste0("Mean predicted occupancy across species in each habitat (posterior median and 95% credible band) along canopy-weighted silvopasture cover within 300 m, from the habitat-conversion model fitted to ", n_species_conv, " species. Each curve spans the values observed in that habitat; other covariates are held at their means, with ", dist_ref_text, ", forest cover within 300 m at its mean and the spatial effect at zero.")
+#| fig-cap: !expr paste0("Mean predicted occupancy across species in each habitat (posterior median and 95% credible band) along canopy-weighted silvopasture cover within 300 m, from the habitat-conversion model fit to ", n_species_conv, " species. Each curve spans the values observed in that habitat; other covariates are held at their means, with ", dist_ref_text, ", forest cover within 300 m at its mean and the spatial effect at zero.")
 #| out-width: "70%"
 include_graphics(file.path("../..", fig_paths["ssp_cover"]), error = FALSE)
 ```
 
 ## Community composition
 
-Communities differed in composition among the four habitats, which were ordered along the first axis from pasture through live fences and dispersed trees to forest; live-fence communities overlapped pasture more than dispersed-tree communities did (@fig-nmds). The ordination uses the `r n_species_all`-species habitat-by-survey-date model's estimated presence or absence of every species at each surveyed location and period, so it accounts for differences in detection probability among species and surveys. It is repeated on `r length(draw_stress)` posterior draws to carry their uncertainty; `r n_nmds_kept` draws had interpretable solutions (stress between `r nmds_stress_limits[1]` and `r nmds_stress_limits[2]`), and the reference solution had a stress of `r sprintf("%.2f", nmds$nmds_ref$stress)`. When the ellipses in @fig-nmds are enlarged to `r nmds_wide_scale` SD (not shown), `r n_outside_in` of the `r n_sp_none` species that are currently outside all four ellipses fall within at least one: `r knitr::combine_words(nmds_wide_text)`.
+Communities differed in composition among the four habitats, which were ordered along the first axis from pasture through live fences and dispersed trees to forest; live-fence communities overlapped pasture more than dispersed-tree communities did (@fig-nmds). The ordination uses the habitat-by-survey-date model's estimated presence or absence of every species at each surveyed location and period, so it accounts for differences in detection probability among species and surveys. It is repeated on `r length(draw_stress)` posterior draws to carry their uncertainty; `r n_nmds_kept` draws had interpretable solutions (stress between `r nmds_stress_limits[1]` and `r nmds_stress_limits[2]`), and the reference solution had a stress of `r sprintf("%.2f", nmds$nmds_ref$stress)`. When the ellipses in @fig-nmds are enlarged to `r nmds_wide_scale` SD (not shown), `r n_outside_in` of the `r n_sp_none` species that are currently outside all four ellipses fall within at least one habitat's ellipse: `r knitr::combine_words(nmds_wide_text)`.
 
 ```{r}
 #| label: fig-nmds
-#| fig-cap: !expr paste0("Non-metric multidimensional scaling (NMDS; Bray-Curtis dissimilarity, three dimensions, first two shown) of bird communities at each surveyed location and period, colored by habitat, from the habitat-by-survey-date model fitted to all ", n_species_all, " species. Ellipses show one standard deviation of location scores for each habitat, drawn for each of the ", n_nmds_kept, " retained posterior draws after aligning each draw's ordination to a reference solution by Procrustes rotation. Crosses represent the expanded weighted averages of the scores of the locations where each species is estimated to be present; larger crosses mark the pictured species. Of the ", sum(nmds_counts$As_plotted), " species, ", n_sp_only["Pasture"], " lie only inside the pasture ellipse, ", n_sp_only["Live fence"], " only inside the live-fence ellipse, ", n_sp_only["Dispersed trees"], " only inside the dispersed-tree ellipse and ", n_sp_only["Forest"], " only inside the forest ellipse; ", if (length(nmds_shared_text) > 0) paste0(knitr::combine_words(nmds_shared_text), ", and ") else "", n_sp_none, " outside all four.")
+#| fig-cap: !expr paste0("Non-metric multidimensional scaling (NMDS; Bray-Curtis dissimilarity, three dimensions, first two shown) of bird communities at each surveyed location and period, colored by habitat, from the habitat-by-survey-date model fit to all ", n_species, " species. Ellipses show one standard deviation of location scores for each habitat, drawn for each of the ", n_nmds_kept, " retained posterior draws after aligning each draw's ordination to a reference solution by Procrustes rotation. Crosses represent the expanded weighted averages of the scores of the locations where each species is estimated to be present; larger crosses mark the pictured species. Of the ", sum(nmds_counts$As_plotted), " species, ", n_sp_only["Pasture"], " lie only inside the pasture ellipse, ", n_sp_only["Live fence"], " only inside the live-fence ellipse, ", n_sp_only["Dispersed trees"], " only inside the dispersed-tree ellipse and ", n_sp_only["Forest"], " only inside the forest ellipse; ", if (length(nmds_shared_text) > 0) paste0(knitr::combine_words(nmds_shared_text), ", and ") else "", n_sp_none, " outside all four.")
 #| out-width: "100%"
 include_graphics(file.path("../..", fig_paths["nmds"]), error = FALSE)
 ```
 
+To estimate what share of the forest bird community silvopasture supports, I took the `r sum(forest_sp)` forest specialists, species whose forest specialization score (the 1/rank-weighted share of wooded habitats among the habitats BIRDBASE lists for the species) exceeds `r paste0(forest_spec_min, if (n_spec_missing > 0) paste0(" (", n_spec_missing, " species lack the trait)") else "")`, and, within each posterior draw, divided their summed predicted occupancy probability in each silvopasture type by their summed occupancy probability in forest, under the same conditions as @fig-habitat. This ratio is the expected number of these forest species at a silvopasture location as a share of that at a forest location: `r fmt_pct(forest_share$Live_fence)` for live fences and `r fmt_pct(forest_share$Dispersed_trees)` for dispersed trees.
+
 ## Which species respond most to silvopasture? Trait models
 
-To test whether species' traits explain their response to silvopasture, I regressed each species' effect of each silvopasture type, relative to pasture and relative to forest, on its traits. Each regression carries the full posterior of the `r n_species_all`-species habitat-by-survey-date model (habitat effects at the mean survey date) and uses the `r n_species` species detected on at least `r trait_cutoff` visits; the Supplementary section shows how the results change as rarer species are added. The forest contrasts compare a species' predicted logit-scale occupancy in the silvopasture type with that in forest within each posterior draw, with `r dist_ref_text`. I tested `r n_traits` traits in `r n_trait_models` models covering morphology, eye size, life history, ecological specialization, clutch size, nest location and nest enclosure (@fig-traits).
+spOccupancy does not allow species-specific covariates (e.g., functional traits). To test whether species' traits explain their response to silvopasture, I regressed the species-specific effects of silvopasture (relative to pasture and relative to forest) on their traits in a post-hoc analysis. First, I used spOccupancy's function *postHocLM* to examine whether trait effects are dependent upon the species subset included in the analysis. I found that, moving from the full set of `r n_species_all` species to only the most well-detected species, the effect sizes generally increased in magnitude up until about \~80-100 species, while simultaneously becoming less precise (@fig-attenuation). This effect attenuation is a statistical artifact due to the hierarchical nature of the model, where the silvopasture effects of poorly detected (or rare) species are pulled towards the community-level mean, which does not depend on traits, but with high uncertainty. Simultaneously, estimates are more precise as additional species enter the model, because the post-hoc regression treats each added species as a full observation. To avoid this undesirable statistical artifact, I refit the trait models on only the `r n_trait_species`-species subset deemed as well-detected (at least `r trait_cutoff` visits with a detection), with each trait in its own model, while propagating uncertainty from four sources: 1) the occupancy model, 2) phylogenetic relationships, 3) the estimation of Pagel's $\lambda$, and 4) the trait regression itself. First, for each trait model and silvopasture contrast, I fit a phylogenetic regression model to estimate Pagel's $\lambda$ of the residuals (function *phylolm*), regressing each species' posterior-mean silvopasture effect from the occupancy model on the trait, on the maximum clade credibility tree, and obtained `r draws_per_model` estimates of $\lambda$ by parametric bootstrap (data simulated from the fitted model and refit) to capture the uncertainty around Pagel's $\lambda$. I then fit a second set of phylogenetic regression models, one to each of the `r draws_per_model` posterior draws of the species' silvopasture effects, each with $\lambda$ fixed at one bootstrap estimate and on one of `r n_trees` phylogenetic trees (Hackett backbone, all species; BirdTree, Jetz et al. 2012; every tree used once before any was reused), and drew one set of coefficients from each fit's sampling distribution; the pooled draws give each coefficient's mean and intervals. Thus, each trait-regression model carries the uncertainty of the occupancy model, the phylogeny, $\lambda$ and the regression, and accounts for phylogenetic non-independence; with $\lambda$ fixed at 0, the same procedure reproduces *postHocLM*. Continuous traits were standardized over the species in each model, so each coefficient is the change in a species' effect per standard deviation of the trait among those species. I tested `r n_traits` traits, each in its own model, grouped by hypothesis into mobility, resource use, ecological specialization and reproduction, plus eye size (@fig-traits); a joint model of each of the four groups, with all of the group's traits, is in the supplement (@fig-traits-joint).
 
-Relative to pasture, `r trait_summary$Lf_vs_pasture$n_excl0` of `r trait_summary$Lf_vs_pasture$n_terms` coefficients had a 95% CrI excluding zero for live fences and `r trait_summary$Dt_vs_pasture$n_excl0` for dispersed trees (diet breadth, barely: lower bound `r sprintf('%.3f', filter(posthoc_terms, Contrast == 'Dt_vs_pasture', Term == 'Diet_breadth')$Lower)`), and the models explained little variation (median Bayesian R² from `r sprintf("%.2f", trait_summary$Lf_vs_pasture$r2[1])` to `r sprintf("%.2f", trait_summary$Lf_vs_pasture$r2[2])` for live fences and from `r sprintf("%.2f", trait_summary$Dt_vs_pasture$r2[1])` to `r sprintf("%.2f", trait_summary$Dt_vs_pasture$r2[2])` for dispersed trees). The clearest tendencies (P(\>0) ≥ `r trait_p_strong` or ≤ `r 1 - trait_p_strong`) were, for live fences, `r trait_summary$Lf_vs_pasture$text`; and for dispersed trees, `r trait_summary$Dt_vs_pasture$text`.
+Relative to pasture, `r trait_summary$Lf_vs_pasture$n_excl0` of `r trait_summary$Lf_vs_pasture$n_terms` coefficients had a 95% interval excluding zero for live fences`r if (trait_summary$Lf_vs_pasture$n_excl0 > 0) paste0(", ", trait_summary$Lf_vs_pasture$text95) else ""`, and `r trait_summary$Dt_vs_pasture$n_excl0` for dispersed trees`r if (trait_summary$Dt_vs_pasture$n_excl0 > 0) paste0(", ", trait_summary$Dt_vs_pasture$text95) else ""`; Pagel's $\lambda$ of the residuals was at most `r sprintf("%.2f", max(unlist(lambda_range[c("Lf_vs_pasture", "Dt_vs_pasture")])))`, so relative to pasture the species' responses carried essentially no phylogenetic signal beyond their traits. `r weak_sentence(trait_summary$Lf_vs_pasture, trait_summary$Dt_vs_pasture)`
 
-Relative to forest, `r trait_summary$Lf_vs_forest$n_excl0` of `r trait_summary$Lf_vs_forest$n_terms` coefficients had a 95% CrI excluding zero for live fences (median Bayesian R² from `r sprintf("%.2f", trait_summary$Lf_vs_forest$r2[1])` to `r sprintf("%.2f", trait_summary$Lf_vs_forest$r2[2])`) and `r trait_summary$Dt_vs_forest$n_excl0` of `r trait_summary$Dt_vs_forest$n_terms` for dispersed trees (`r sprintf("%.2f", trait_summary$Dt_vs_forest$r2[1])` to `r sprintf("%.2f", trait_summary$Dt_vs_forest$r2[2])`). The clearest tendencies were, for live fences, `r trait_summary$Lf_vs_forest$text`; and for dispersed trees, `r trait_summary$Dt_vs_forest$text`.
+Relative to forest, `r trait_summary$Lf_vs_forest$n_excl0` of `r trait_summary$Lf_vs_forest$n_terms` coefficients had a 95% interval excluding zero for live fences: `r trait_summary$Lf_vs_forest$text95`. For dispersed trees, `r trait_summary$Dt_vs_forest$n_excl0` of `r trait_summary$Dt_vs_forest$n_terms` did: `r trait_summary$Dt_vs_forest$text95`. Here the residuals carried phylogenetic signal (Pagel's $\lambda$ `r sprintf("%.2f", lambda_range$Lf_vs_forest[1])` to `r sprintf("%.2f", lambda_range$Lf_vs_forest[2])` for live fences and `r sprintf("%.2f", lambda_range$Dt_vs_forest[1])` to `r sprintf("%.2f", lambda_range$Dt_vs_forest[2])` for dispersed trees). `r weak_sentence(trait_summary$Lf_vs_forest, trait_summary$Dt_vs_forest)`
 
 ```{r}
 #| label: fig-traits
-#| fig-cap: !expr paste0("Trait models of species' effects of live fences and dispersed trees relative to pasture (a, b) and relative to forest (c, d), for the ", n_species, " species detected on at least ", trait_cutoff, " visits, from the habitat-by-survey-date model fitted to all ", n_species_all, " species. Points and bars are the posterior mean and 95% credible interval of each coefficient, the change in a species' effect (logit scale) per standard deviation of a continuous trait, or relative to the reference level of a categorical trait; positive values mean species with more of the trait fare better in the silvopasture type. Traits are grouped by model (", knitr::combine_words(model_n_text), " species, those with data for every trait in the model). Coefficients whose 95% credible interval excludes zero are colored (blue positive, orange negative).")
-#| fig-height: 6
+#| fig-cap: !expr paste0("Phylogenetic trait models of species' effects of live fences and dispersed trees relative to pasture (a, b) and relative to forest (c, d), one model per trait, for the ", n_trait_species, " species detected on at least ", trait_cutoff, " visits, from the habitat-by-survey-date model fit to all ", n_species, " species. Points are the mean of each coefficient's pooled draws (over occupancy-model draws, phylogenetic trees and Pagel's lambda), thin bars its 95% and thick bars its ", 100 * trait_ci_weak, "% interval; a coefficient is the change in a species' effect (logit scale) per standard deviation of a continuous trait (over the species in the model), or relative to the reference level of a categorical trait, and positive values mean species with more of the trait fare better in the silvopasture type. Each model uses the species with data for its trait (all ", n_trait_species, " except ", knitr::combine_words(trait_n_text), "). Row blocks are the hypothesis groups, from top to bottom mobility, resource use, ecological specialization, reproduction and eye size. Coefficients are colored dark where the 95% interval excludes zero and light where only the ", 100 * trait_ci_weak, "% interval does (blue positive, orange negative).")
+#| fig-height: 7
 #| fig-width: 9
-plot_posthoc_traits(posthoc_terms)
+# Every trait is its own model; row blocks group the traits by hypothesis
+plot_posthoc_traits(posthoc_terms_grouped, model_order = c(joint_order, "Eye_size"))
 ```
 
 ## Takeaways
 
-- **Silvopasture supports more birds than monoculture pasture, but fewer than forest.** With `r dist_ref_text`, mean predicted occupancy across species was `r sprintf("%.2f", mean(occ_split$Pasture))` in pasture, `r sprintf("%.2f", mean(occ_split$Live_fence))` in live fences, `r sprintf("%.2f", mean(occ_split$Dispersed_trees))` in dispersed trees and `r sprintf("%.2f", mean(occ_split$Forest))` in forest (live fences vs. pasture P(\>0) = `r fmt_p(lf_vs_pasture)`; dispersed trees vs. pasture P(\>0) = `r fmt_p(dt_vs_pasture)`); the two types did not clearly differ (P(live fences \> dispersed trees) = `r fmt_p(lf_vs_dt)`).
-- **The benefit is broad for live fences and uneven across species for dispersed trees.** The among-species variance of the dispersed-tree effect was about `r round(split_tau_median[["Habitat_splitDispersed_trees"]] / split_tau_median[["Habitat_splitLive_fence"]])` times that of the live-fence effect.
-- **No clear evidence that silvopasture nearby benefits pasture or forest.** The slope of occupancy on silvopasture cover within 300 m was close to zero in every habitat (P(\>0) from `r sprintf("%.2f", min(map_dbl(c(list(ssp_c$pasture), ssp_c$slope), \(s) mean(s > 0))))` to `r sprintf("%.2f", max(map_dbl(c(list(ssp_c$pasture), ssp_c$slope), \(s) mean(s > 0))))`).
-- **In the all-species model, occupancy rose over time in pasture, live fences and forest, but not in dispersed trees.** The pasture slope per SD of survey date was `r fmt_ci(time_d$pasture)`, the reverse of the earlier `r n_species`-species fit; the cause is not yet resolved.
-- **Silvopasture communities are intermediate in composition between pasture and forest.** They overlap pasture more than forest, live fences especially (@fig-nmds).
-- **Traits explained species' responses relative to forest better than relative to pasture.** Relative to pasture, only diet breadth barely explained the dispersed-tree effect. Relative to forest, species of open and semi-open habitats fared better in live fences (semi-open also in dispersed trees), and forest specialists, species with enclosed nests and species with relatively large eyes fared worse in live fences. These effects weaken as rarer species are added (Supplementary).
-  - One explanation is that silvopasture is intermediate between pasture and forest in habitat structure and resources. Another is that much of the bird community historically present in this system may already have been lost, so the species observed here are a non-random subset of the historical species pool.
+- **Silvopasture supports more birds than monoculture pasture, but fewer than forest.** Live fences and dispersed trees did not clearly differ from each other. One explanation is that silvopasture is intermediate between pasture and forest in habitat structure and resources.
+- **Whether species respond more variably to dispersed trees than to live fences is unresolved.** The live-fence effect's small among-species variance probably reflects live fences' concentration in drier areas with lower canopy, not a uniform response of the birds.
+- **No clear evidence that silvopasture nearby (within 300 m) raises local occupancy.** The slope on surrounding silvopasture cover was close to zero in every habitat.
+- **In the all-species model, occupancy rose over time in pasture, live fences and forest, but not in dispersed trees.** The earlier, opposite trend in pasture came from the older inputs and priors, not from the smaller species set.
+- **Silvopasture communities are intermediate in composition between pasture and forest.** Live fences, in particular, overlap pasture more than forest (@fig-nmds).
+- **The bird communities supported by silvopasture are more similar to pasture than to forest communities.** Post-hoc trait models show more and larger trait differences between silvopasture and forest than between silvopasture and pasture. Relative to pasture, no trait explained the live-fence effect, and no trait clearly explained the dispersed-tree effect (species with broader diets or that forage higher up fared slightly better, by 90% intervals only). Relative to forest, species of open and semi-open habitats and species with broad elevational ranges fared better in live fences (semi-open species also in dispersed trees), and forest specialists and species with enclosed nests fared worse in live fences.
+  - These results may even be understated, as much of the bird community historically present in this system may already have been lost: the species observed are a non-random subset of the historical species pool, missing its most sensitive members.
+
+```{r}
+#| label: riparian-label
+## Riparian label at forest points by rainfall: each forest location's label (wrangling repo's site table), standardized annual precipitation, number of survey periods and programs, split at the median precipitation of the forest locations
+rip_loc <- covs %>%
+  filter(Habitat == "Bosque") %>%
+  mutate(Habitat_sub = habitat_subtype(Id_survey, lsm_path, site_covs_path)) %>%
+  group_by(Id_survey_no_dc) %>%
+  summarise(Prec = first(Tot_prec), N_periods = n(), Riparian = first(Habitat_sub) == "Ripario", Programs = paste(sort(unique(Uniq_db)), collapse = "+"), Years = list(unique(Year_grp)), .groups = "drop") %>%
+  mutate(Half = if_else(Prec > median(Prec), "Wet", "Dry"))
+rip_half <- rip_loc %>% group_by(Half) %>% summarise(n = n(), Pct = 100 * mean(Riparian), Periods = mean(N_periods), .groups = "drop") %>% column_to_rownames("Half")
+# The drier locations' two most-surveyed year groups and their share of those locations' location-periods
+dry_years <- rip_loc %>% filter(Half == "Dry") %>% select(Years) %>% unnest(Years) %>% count(Years, sort = TRUE) %>% mutate(Pct = 100 * n / sum(n)) %>% slice_head(n = 2)
+# Forest locations surveyed only by Gaica's multi-season monitoring, none labeled riparian
+gaica_only <- filter(rip_loc, Programs == "Gaica mbd")
+# The caveat states that the drier half is labeled riparian less often and was surveyed in fewer periods, and that no Gaica-only forest location carries the label, so stop if that changes
+stopifnot(rip_half["Wet", "Pct"] > rip_half["Dry", "Pct"], rip_half["Wet", "Periods"] > rip_half["Dry", "Periods"], nrow(gaica_only) > 0, !any(gaica_only$Riparian))
+```
+
+### Caveats
+
+- **The riparian forest label is incomplete, probably more so at drier sites.** The forest-point models assume that the riparian label records every forest point beside a river or stream, and that streams elsewhere within 300 m affect birds only through land cover. Field teams did not record riparian forest consistently, however. Points in the wetter foothills were surveyed more often and more recently, when observers were instructed to record riparian forest, whereas the drier forest locations were surveyed in fewer periods, with `r round(sum(dry_years$Pct))`% of their location-periods in `r paste(year_label(as.character(sort(dry_years$Years))), collapse = " and ")`. In the wetter half of the forest locations (by annual precipitation), `r round(rip_half["Wet", "Pct"])`% are labeled riparian (`r sprintf("%.1f", rip_half["Wet", "Periods"])` survey periods each on average), against `r round(rip_half["Dry", "Pct"])`% in the drier half (`r sprintf("%.1f", rip_half["Dry", "Periods"])` periods); none of the `r nrow(gaica_only)` forest locations surveyed only in Gaica's multi-season monitoring carries the label. Riparian forest is therefore probably under-recorded at the drier sites, and the forest-point models' riparian and precipitation coefficients may partly absorb each other. A data update in progress will record river presence at every point, including pasture and silvopasture points, for later models.
 
 {{< pagebreak >}}
 
 ## Supplementary: trait effects as rarer species are added
 
-Rare species' habitat effects are estimated with little data, so partial pooling pulls them toward the community mean; adding such species to a trait model should therefore weaken (attenuate) its trait coefficients. To show how the trait results depend on which species are included, I refit the trait models on nested subsets of the `r n_species_all`-species habitat-by-survey-date model, keeping species with at least a given number of visits with a detection, from the `r min(attenuation_sets$Species_in_set)` species detected on at least `r max(attenuation_sets$Cutoff)` visits to all `r max(attenuation_sets$Species_in_set)` species (`r nrow(attenuation_sets)` subsets; @fig-attenuation). Every subset uses the same occupancy-model draws, so only the species set changes; the subset of `r n_species` species is the one shown in @fig-traits.
+Rare species' habitat effects are estimated with little data, so partial pooling pulls them toward the community mean; adding such species to a trait model should therefore weaken (attenuate) its trait coefficients. To show how the trait results depend on which species are included, I refit the trait models with *postHocLM* (species treated as independent, the phylogenetic procedure with $\lambda$ = 0) on nested subsets of the `r n_species_all`-species habitat-by-survey-date model, keeping species with at least a given number of visits with a detection, from the `r min(attenuation_sets$Species_in_set)` species detected on at least `r max(attenuation_sets$Cutoff)` visits to all `r max(attenuation_sets$Species_in_set)` species (`r nrow(attenuation_sets)` subsets; @fig-attenuation). Every subset uses the same occupancy-model draws, so only the species set changes; the subset of `r n_trait_species` species is the one shown in @fig-traits.
 
 ```{r}
 #| label: fig-attenuation
-#| fig-cap: !expr paste0("Trait coefficients of species' effects of live fences and dispersed trees relative to forest or to pasture (labeled in each panel), refit on nested species subsets of the habitat-by-survey-date model fitted to all ", n_species_all, " species, by the number of species in the subset (log scale; each subset keeps the species with at least a given number of visits with a detection). Lines and points are posterior means and bands are 95% credible intervals; filled points mark subsets whose 95% credible interval excludes zero. Only the ", n_attenuation_shown, " trait-by-comparison panels in which an interval excludes zero in at least one subset are shown. Traits are scaled over all ", n_species_all, " species, so coefficients are comparable across subsets.")
+#| fig-cap: !expr paste0("Trait coefficients of species' effects of live fences and dispersed trees relative to forest or to pasture (labeled in each panel), refit on nested species subsets of the habitat-by-survey-date model fit to all ", n_species_all, " species, by the number of species in the subset (log scale; each subset keeps the species with at least a given number of visits with a detection). Lines and points are posterior means and bands are 95% credible intervals, line type distinguishing the single-trait models from the joint model; filled points mark subsets whose 95% credible interval excludes zero. Only the ", n_attenuation_shown, " trait-by-comparison panels in which an interval excludes zero in at least one subset are shown. Continuous traits are standardized within each subset, so a coefficient is per standard deviation of the trait among that subset's species.")
 #| out-width: "75%"
 include_graphics(file.path("../..", fig_paths["attenuation"]), error = FALSE)
+```
+
+## Supplementary: joint trait model
+
+Single-trait models describe each trait's association with the silvopasture effects but cannot separate traits that are correlated with each other (for example habitat density and forest specialization). A joint model of each hypothesis group (mobility, resource use, ecological specialization and reproduction), fit with the same phylogenetic procedure to the well-detected species with every trait of the group (`r joint_n[1]` to `r joint_n[2]` species), asks which traits within a group carry an association of their own. No coefficient's 95% interval excluded zero relative to pasture or relative to forest (@fig-traits-joint). Pagel's $\lambda$ of the residuals was `r fmt_num(joint_lambda$pasture[2])` in every model relative to pasture and `r sprintf("%.2f", joint_lambda$forest[1])` to `r sprintf("%.2f", joint_lambda$forest[2])` relative to forest. Relative to pasture, `r str_replace(weak_sentence(joint_summary$Lf_vs_pasture, joint_summary$Dt_vs_pasture), "^(\\w)", tolower)` Relative to forest, `r str_replace(weak_sentence(joint_summary$Lf_vs_forest, joint_summary$Dt_vs_forest), "^(\\w)", tolower)`
+
+```{r}
+#| label: fig-traits-joint
+#| fig-cap: !expr paste0("Joint phylogenetic trait models of species' effects of live fences and dispersed trees relative to pasture (a, b) and relative to forest (c, d), one per hypothesis group with all of the group's traits (row blocks, from top to bottom mobility, resource use, ecological specialization and reproduction), for the species detected on at least ", trait_cutoff, " visits with every trait of the group (", joint_n[1], " to ", joint_n[2], " species). Points, bars and colors as in @fig-traits.")
+#| fig-height: 5
+#| fig-width: 9
+plot_posthoc_traits(joint_terms, model_order = joint_order)
 ```
