@@ -19,7 +19,9 @@ Summary_dir <- "Derived/Rdata/Model_output/Temporal/Summaries"
 Fit_dir <- "Derived/Rdata/Model_output/Temporal"
 ## Fits to check: label = fit name; summaries give the community level for every fit
 Fits <- c(`97 species, base model` = "Occ_mod_97spp_add_split_f2_inits_2026-11-27",
-          `271 species, habitat by time` = "Occ_mod_271spp_add_split_year_f2_inits_ring_pr_2026-12-04")
+          `271 species, habitat by time` = "Occ_mod_271spp_add_split_year_f2_inits_ring_pr_2026-12-04",
+          # The 97-species habitat-by-time model on the current inputs and priors (Meta_gradient row 88), to separate priors from inputs in the pasture time trend's reversal
+          `97 species, habitat by time` = "Occ_mod_97spp_add_split_year_f2_inits_ring_pr_2026-12-15")
 ## Fits whose full object is on this machine, for the species-level checks and the priorsense diagnostic
 Species_level_fits <- c("Occ_mod_97spp_add_split_f2_inits_2026-11-27")
 ## Fitted community-mean prior variance (the fits set no beta.comm.normal, so spOccupancy's 2.72) and the alternative

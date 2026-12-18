@@ -94,7 +94,7 @@ fit_nmds <- function(mat) {
   metaMDS(mat, k = nmds_k, distance = "bray", autotransform = FALSE, try = try_n, trymax = trymax_n, trace = 0)
 }
 
-if (!all(c("nmds_ref", "nmds_draws", "sp_names", "site_meta", "draw_site_counts") %in% names(cached)) || !all(names(gradient_signs_97) %in% names(cached$site_meta))) {
+if (!all(c("nmds_ref", "nmds_draws", "sp_names", "site_meta", "draw_site_counts") %in% names(cached))) {
   # Fitted model and the data list it was fitted to (stacked msOcc_l_* or multi-season tmsOcc_l_*)
   Occ_mod <- readRDS(find_fit(Species_set, Fit_tag))
   state_samples <- Occ_mod[[paste0(community_state, ".samples")]]
@@ -167,6 +167,16 @@ if (!all(c("nmds_ref", "nmds_draws", "sp_names", "site_meta", "draw_site_counts"
   dir.create(dirname(nmds_cache), showWarnings = FALSE, recursive = TRUE)
   saveRDS(cached, nmds_cache)
   rm(Occ_mod, state_samples, state_draws, comm_l)
+}
+## Caches written before the gradient covariates were stored get them from the fit's design matrix (locations x periods x terms), which the slim copy also holds, so the ordinations are not redone where only the slim copy is on this machine
+if (!all(names(gradient_signs_97) %in% names(cached$site_meta))) {
+  X_fit <- readRDS(find_fit(Species_set, Fit_tag, slim_ok = TRUE))$X
+  y_dimnames <- dimnames(readRDS(paste0("Derived/Rdata/Model_input/Temporal/tmsOcc_l_meta_", Species_set, "_", current_fits[[Species_set]]$data_tag, ".rds"))$y)
+  site_cells <- cbind(match(cached$site_meta$Id_survey, y_dimnames[[2]]), match(cached$site_meta$Period, y_dimnames[[3]]))
+  stopifnot(!anyNA(site_cells))
+  cached$site_meta[names(gradient_signs_97)] <- map(names(gradient_signs_97), \(v) X_fit[cbind(site_cells, match(v, dimnames(X_fit)[[3]]))])
+  saveRDS(cached, nmds_cache)
+  rm(X_fit)
 }
 nmds_ref <- cached$nmds_ref
 nmds_draws <- cached$nmds_draws
@@ -287,7 +297,7 @@ species_photo_dir <- "Figures/Species_images"
 default_photo_size <- 0.17   # fraction of plot width - bump up/down to resize all photos at once
 photo_label_gap <- 0.1        # NMDS units between a photo and its name label, drawn just below it
 # Panel limits (NMDS units), set by hand so every photo sits wholly inside the panel; check them against the photo offsets whenever either changes
-plot_xlim <- c(-1.05, 0.95)
+plot_xlim <- c(-1.3, 0.95)
 plot_ylim <- c(-1.2, 0.75)
 
 # photo_size defaults to default_photo_size for every row below; override individual rows (e.g.
@@ -532,11 +542,11 @@ nmds_plot <- ggplot() +
     linewidth = 1.4
   ) +
   # Anchored to the panel (data coords, x/y = -Inf/Inf), not the whole device like plot.tag was -
-  # sits just above and right of the y-axis instead of the far top-left corner of the canvas.
+  # sits just inside the top-left corner of the panel (above it, it was cut off by the trim of the saved file).
   # Tracks nmds_draws (already filtered above if exclude_bad_draws is TRUE), so this always
   # reflects however many draws actually made it into the plot/calcs.
   annotate(
-    "text", x = -Inf, y = Inf, hjust = -0.05, vjust = -0.8, size = 14 / .pt,
+    "text", x = -Inf, y = Inf, hjust = -0.05, vjust = 1.5, size = 14 / .pt,
     label = sprintf("N = %d posterior draws", length(nmds_draws))
   ) +
   (if (show_species_points) {

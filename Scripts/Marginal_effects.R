@@ -48,7 +48,7 @@ plot_specs <- tribble(
 ## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts and the silvopasture canopy within 300 m (additive: one curve, averaged over habitats), the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
 ## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
 Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time"))
-Lc2711_models <- c("base", "conversion")
+Lc2711_models <- c("time")
 Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag, slim_ok = TRUE)) else character(0)
 # Figure tags carry the species count, so the two species sets' figures sit side by side
 Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
@@ -57,7 +57,11 @@ Lc2711_specs <- tribble(
   "base",        NA,            "Habitat_split",
   "base",        current_fits[[Species_set]]$ssp_cov, NA,
   "time",        "Year_cont",   "Habitat_split",
-  "conversion",  NA,            "Habitat_split",
+  # Habitat contrasts at the mean survey date, for the 271-species set, where no base fit exists (preliminary report, 2026-12-15)
+  "time",        NA,            "Habitat_split",
+  # Surrounding silvopasture averaged over habitats (additive term), beside the habitat-conversion model's per-habitat curves in the preliminary report (2026-12-16)
+  "time",        current_fits[[Species_set]]$ssp_cov, NA,
+  "conversion",  NA,           "Habitat_split",
   "conversion",  "Cover_h1500", "Habitat_split",
   "conversion",  current_fits[[Species_set]]$ssp_cov, "Habitat_split",
   "conversion",  "Tot_prec",    "Habitat_split"
