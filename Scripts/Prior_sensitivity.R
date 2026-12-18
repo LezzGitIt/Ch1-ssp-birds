@@ -1,5 +1,5 @@
 ## PhD birds in silvopastoral landscapes ##
-# Prior sensitivity of the multi-season occupancy fits, without refitting: the posterior draws are importance-weighted from the fitted priors to alternative priors, and the community means, the among-species variances, the species' coefficients and the trait models (postHocLM) built on the species' habitat contrasts are compared before and after; plus priorsense's power-scaling diagnostic of the community-level parameters.
+# Prior sensitivity of the multi-season occupancy fits, without refitting: the posterior draws are importance-weighted from the fitted priors to alternative priors, and the community means, the among-species variances, the species' coefficients and the trait models (postHocLM) built on the species' habitat contrasts are compared before and after; plus priorsense's power-scaling diagnostic of the community-level parameters, and a prior predictive check and priorsense diagnostic of the trait models' own (postHocLM) priors.
 
 ### Alternatives checked: (1) every occupancy community mean Normal(0, 1) instead of spOccupancy's default Normal(0, 2.72); (2) the same for the slopes only, the intercept keeping Normal(0, 2.72); (3) the variance priors swapped between spOccupancy's default inverse-gamma(0.1, 0.1) and the project's inverse-gamma(1, 0.1), on every among-species variance (occupancy and detection) and the collector-team variance.
 ### Each draw's weight is the density ratio of the alternative over the fitted prior at that draw's parameters, Pareto-smoothed (PSIS, the importance sampling priorsense uses); a Pareto k below the reported threshold (about 0.7) means the reweighted posterior is reliable and no refit is needed. Only community-level priors change, so the weights need only the community-level draws, which the fit summaries hold (the remote 271-species fit is checked from its local summary).
@@ -37,6 +37,12 @@ Trait_contrast_draws <- paste0("Derived/Rdata/postHoc_traits/contrast_draws_", T
 Trait_cutoffs <- c(19, 10, 5, 2, 1)
 Trait_contrasts <- c("Lf_vs_pasture", "Dt_vs_pasture", "Lf_vs_forest", "Dt_vs_forest")
 Trait_seed <- 20261105
+## The trait models' own priors, as the trait script and the shared subset fit pass them (posthoc_priors in the shared functions file; postHocLM's defaults until 2026-12-16), and the number of prior draws per trait model for the prior predictive check
+Posthoc_beta_var <- posthoc_priors$beta.normal$var
+Posthoc_tau_sq_prior <- c(shape = posthoc_priors$tau.sq.ig[[1]], scale = posthoc_priors$tau.sq.ig[[2]])
+# Joint model shown in the prior predictive figure: the hypothesis group with the most coefficients
+Trait_prior_pred_model <- "Joint_Specialization"
+Posthoc_prior_draws <- 4000
 Fig_dir <- "Figures/Prior_checks"
 Table_dir <- "Derived/Excels/Prior_checks"
 
@@ -111,6 +117,14 @@ community_priorsense_data <- function(beta_comm, tau_sq, beta_species, n_chains,
   short <- str_replace_all(terms, c("^\\(Intercept\\)$" = "Intercept", "Habitat_split" = "", "Bosque" = "Forest", ":" = "_x_"))
   draws <- cbind(`colnames<-`(beta_comm, paste0("Mean_", short)), `colnames<-`(tau_sq[, terms], paste0("Var_", short)))
   create_priorsense_data(as_chain_draws(draws, n_chains), log_prior = as_chain_draws(cbind(lprior = lprior), n_chains), log_lik = as_chain_draws(cbind(log_lik = log_lik), n_chains))
+}
+
+## Species' habitat contrasts implied by a trait model's priors with its real trait values (design matrix X): draws-by-species matrices of the trait part (X beta) and of the trait part plus the residual; inverse-gamma(shape, scale) is drawn as 1 / Gamma(shape, rate = scale), so with a tiny shape many gamma draws underflow to 0 and become infinite variances
+prior_implied_contrasts <- function(X, n_draws, beta_var, tau_sq_prior) {
+  beta <- matrix(rnorm(n_draws * ncol(X), 0, sqrt(beta_var)), n_draws)
+  tau_sq <- 1 / rgamma(n_draws, tau_sq_prior[["shape"]], rate = tau_sq_prior[["scale"]])
+  trait_part <- beta %*% t(X)
+  list(trait_part = trait_part, with_residual = trait_part + matrix(rnorm(length(trait_part)), n_draws) * sqrt(tau_sq))
 }
 
 ## Trait tables and formulas from the trait script, evaluated from its trait-formatting section to its model run, with a fit's contrast draws standing in for the full fit (the tables depend only on which species the draws hold); returns the environment holding postHoc_data and postHoc_forms
@@ -203,6 +217,39 @@ trait_results %>%
   summarise(Median_abs_shift = median(abs(Mean_shift_in_SD)), Max_abs_shift = max(abs(Mean_shift_in_SD)), N_CrI_status_changes = sum(Excludes_0_fitted != Excludes_0_new), N_coefficients = n(), .groups = "drop") %>%
   print(n = Inf)
 
+# Trait models' own priors ----
+### The checks above reweight the occupancy model's priors; these check the trait models' (postHocLM's) own priors on the full species set. Prior predictive: the species' habitat contrasts the priors imply with each model's real (standardized) trait values, against the spread of the species' posterior-mean contrasts. priorsense: power-scaling of those priors and of the likelihood in every trait model and contrast
+set.seed(Trait_seed)
+observed_contrasts <- unlist(map(trait_draws$contrast_draws[Trait_contrasts], colMeans))
+posthoc_prior_pred <- imap(trait_env$postHoc_data, \(d, nm) {
+  implied <- prior_implied_contrasts(model.matrix(trait_env$postHoc_forms[[nm]], d$covs), Posthoc_prior_draws, Posthoc_beta_var, Posthoc_tau_sq_prior)
+  imap(c(`Traits (X beta)` = "trait_part", `Traits + residual` = "with_residual"), \(part, label) {
+    x <- abs(implied[[part]])
+    tibble(Model = nm, N_species = ncol(x), Part = label, Median_abs = median(x), Q95_abs = quantile(x, 0.95), Share_abs_gt_10 = mean(x > 10), Share_infinite = mean(!is.finite(x)))
+  }) %>% list_rbind()
+}) %>% list_rbind()
+posthoc_prior_pred %>% mutate(across(where(is.double), \(x) signif(x, 3))) %>% write_csv(file.path(Table_dir, "Prior_predictive_traits_271.csv"))
+cat("\nPosterior-mean contrasts (", length(observed_contrasts), " species x contrast): median |contrast| ", round(median(abs(observed_contrasts)), 2), ", 95% quantile ", round(quantile(abs(observed_contrasts), 0.95), 2), ", max ", round(max(abs(observed_contrasts)), 2), " logit\n", sep = "")
+print(posthoc_prior_pred, n = Inf)
+
+## priorsense on every trait model and contrast; postHocLM iteration i is fit to occupancy draw i, so each draw's likelihood uses that draw's contrasts
+posthoc_ps <- imap(trait_draws$contrast_draws[Trait_contrasts], \(y_contrast, contrast) imap(trait_env$postHoc_data, \(d, nm) {
+  sub <- posthoc_subset_fit(y_contrast, d, trait_env$postHoc_forms[[nm]], names(N_det))
+  b <- as.matrix(sub$fit$beta.samples)
+  tau_sq <- as.numeric(as.matrix(sub$fit$tau.sq.samples))
+  X <- model.matrix(trait_env$postHoc_forms[[nm]], sub$covs)
+  y <- as.matrix(y_contrast[, colnames(d$y)])
+  stopifnot(nrow(b) == nrow(y), identical(colnames(b), colnames(X)))
+  log_lik <- rowSums(dnorm(y, b %*% t(X), sqrt(tau_sq), log = TRUE))
+  lprior <- rowSums(dnorm(b, 0, sqrt(Posthoc_beta_var), log = TRUE)) + ld_invgamma(tau_sq, Posthoc_tau_sq_prior[["shape"]], Posthoc_tau_sq_prior[["scale"]])
+  n_chains <- sub$fit$n.chains
+  pd <- create_priorsense_data(as_chain_draws(cbind(b, tau_sq = tau_sq), n_chains), log_prior = as_chain_draws(cbind(lprior = lprior), n_chains), log_lik = as_chain_draws(cbind(log_lik = log_lik), n_chains))
+  powerscale_sensitivity(pd) %>% as_tibble() %>% mutate(Contrast = contrast, Model = nm, .before = 1)
+}) %>% list_rbind()) %>% list_rbind()
+posthoc_ps %>% mutate(across(where(is.numeric), \(x) round(x, 3))) %>% write_csv(file.path(Table_dir, "Prior_sensitivity_powerscale_traits_271.csv"))
+posthoc_ps %>% count(Contrast, diagnosis) %>% print(n = Inf)
+posthoc_ps %>% filter(diagnosis != "-") %>% print(n = Inf)
+
 # Figures ----
 dir.create(Fig_dir, recursive = TRUE, showWarnings = FALSE)
 alt_colors <- set_names(c("grey40", "#0072B2", "#56B4E9", "#D55E00"), c("Fitted priors", Alternatives))
@@ -257,3 +304,19 @@ trait_plot <- trait_results %>%
   theme(legend.position = "bottom")
 ggsave(file.path(Fig_dir, "Prior_sensitivity_traits_271.png"), trait_plot, width = 9, height = 8, bg = "white")
 print(trait_plot)
+
+## 5) Prior predictive check of one joint trait model (Trait_prior_pred_model): species' contrasts implied by the trait models' priors (trait part, and with the residual) against the species' posterior-mean contrasts (all four contrasts pooled); values beyond +-60 logit are dropped before binning (under postHocLM's default priors the draws reached ~1e150; the share beyond +-10 is in the prior predictive table)
+set.seed(Trait_seed)
+joint_implied <- prior_implied_contrasts(model.matrix(trait_env$postHoc_forms[[Trait_prior_pred_model]], trait_env$postHoc_data[[Trait_prior_pred_model]]$covs), 200, Posthoc_beta_var, Posthoc_tau_sq_prior)
+prior_pred_plot <- bind_rows(tibble(Source = "Prior: traits (X beta)", Contrast = c(joint_implied$trait_part)),
+                             tibble(Source = "Prior: traits + residual", Contrast = c(joint_implied$with_residual)),
+                             tibble(Source = "Posterior means", Contrast = observed_contrasts)) %>%
+  filter(abs(Contrast) <= 60) %>%
+  mutate(Source = factor(Source, levels = c("Posterior means", "Prior: traits (X beta)", "Prior: traits + residual"))) %>%
+  ggplot(aes(Contrast, after_stat(density), fill = Source)) +
+  geom_histogram(binwidth = 1, position = "identity", alpha = 0.5) +
+  scale_fill_manual(values = c("Posterior means" = "black", "Prior: traits (X beta)" = "#2166ac", "Prior: traits + residual" = "#b2182b")) +
+  labs(x = "Species' habitat contrast (logit)", y = "Density", fill = NULL) +
+  theme(legend.position = "bottom")
+ggsave(file.path(Fig_dir, "Prior_predictive_traits_joint.png"), prior_pred_plot, width = 8, height = 5, bg = "white")
+print(prior_pred_plot)

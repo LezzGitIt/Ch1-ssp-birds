@@ -340,8 +340,8 @@ Ft_spp %>%
 # postHocLM pairs trait rows with occupancy-draw columns by position, so the species must match in the same order
 iwalk(postHoc_data, \(d, nm) if (!identical(str_replace(as.character(d$covs$Species_ayerbe), " ", "_"), colnames(d$y))) stop(nm, ": trait-table species do not match the occupancy-draw columns"))
 
-## Every trait model (the data lists and formulas of the Trait models section) for each contrast, swapping in that contrast's draws for the same species
-postHoc_fits <- map(y_draws_l, \(y_contrast) imap(postHoc_data, \(d, nm) postHocLM(formula = postHoc_forms[[nm]], data = list(y = y_contrast[, colnames(d$y)], covs = d$covs))))
+## Every trait model (the data lists and formulas of the Trait models section) for each contrast, swapping in that contrast's draws for the same species; priors from the shared functions file (Normal(0, variance 2.72) on the coefficients, inverse-gamma(1, 0.1) on the residual variance)
+postHoc_fits <- map(y_draws_l, \(y_contrast) imap(postHoc_data, \(d, nm) postHocLM(formula = postHoc_forms[[nm]], data = list(y = y_contrast[, colnames(d$y)], covs = d$covs), priors = posthoc_priors)))
 
 # Plot --------------------------------------------------------------------
 ## Posterior mean, 95% CrI and P(>0) of every coefficient of one trait model, with its number of species and median Bayesian R2; Trait = the trait-table column each coefficient comes from (a categorical trait gives one coefficient per non-reference level)

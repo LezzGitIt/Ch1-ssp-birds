@@ -704,13 +704,15 @@ posthoc_term_labels <- c(
 # Trait models in the coefficient plot from top to bottom: life history sits between specialization and clutch size, as clutch size marks both life-history speed and nesting, and eye size (light sensitivity) bridges morphology and specialization
 posthoc_model_order <- c("Morphology", "Eye_size", "Specialization", "Life_history", "Clutch_size", "Nest_location", "Nest_exposure")
 # Fit one postHocLM trait model on a subset of species: y_draws = draws-by-species table of one contrast (columns Genus_species), trait_data = a postHocLM data list for the full species set (covs with a Species_ayerbe column, y whose columns name the same species in the same order), keep_species = species to keep (Genus_species); a categorical trait left with one level in the subset is dropped from that subset's model; returns the fit and the subset's trait table
-posthoc_subset_fit <- function(y_draws, trait_data, formula, keep_species) {
+# Priors of every postHocLM trait model (user, 2026-12-16): the occupancy model's community-mean prior, Normal(0, variance 2.72), on the intercept and every trait coefficient, and the project's inverse-gamma(1, 0.1) on the residual variance (postHocLM's defaults, Normal(0, 100) and inverse-gamma(0.001, 0.001), implied species' contrasts far wider than observed)
+posthoc_priors <- list(beta.normal = list(mean = 0, var = 2.72), tau.sq.ig = c(1, 0.1))
+posthoc_subset_fit <- function(y_draws, trait_data, formula, keep_species, priors = posthoc_priors) {
   rows <- stringr::str_replace(as.character(trait_data$covs$Species_ayerbe), " ", "_") %in% keep_species
   covs <- droplevels(trait_data$covs[rows, ])
   traits <- dplyr::select(covs, -Species_ayerbe)
   single <- names(traits)[purrr::map_lgl(traits, \(x) !is.numeric(x) && dplyr::n_distinct(x) < 2)]
   form <- if (length(single)) update(formula, as.formula(paste("~ . -", paste(single, collapse = " - ")))) else formula
-  list(fit = spOccupancy::postHocLM(formula = form, data = list(y = y_draws[, colnames(trait_data$y)[rows]], covs = covs)), covs = covs)
+  list(fit = spOccupancy::postHocLM(formula = form, data = list(y = y_draws[, colnames(trait_data$y)[rows]], covs = covs), priors = priors), covs = covs)
 }
 
 # Coefficient plot of the trait models: posterior mean, 95% CrI (thin bar) and 90% CrI (thick bar) of every non-intercept coefficient, one column per contrast and one row block per trait model, colored dark where the 95% CrI excludes zero and light where only the 90% CrI does; posthoc_summary is the post-hoc trait script's summary table (Contrast, Model, Term, Mean, Lower, Upper, Lower90, Upper90)
