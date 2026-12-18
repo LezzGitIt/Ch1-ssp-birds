@@ -557,6 +557,10 @@ make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, 
   grid_over <- \(x) seq(min(x, na.rm = TRUE), max(x, na.rm = TRUE), length.out = settings$pred_n)
   pred_df <- if (is.null(focal_cont)) {
     tibble(!!focal_cat := cat_levels)
+  } else if (is.null(focal_cat) && !is.null(marg) && isTRUE(settings$marginalize_shared_range)) {
+    # Averaged curve only over the focal range every level of the marginalized covariate spans, so no level's prediction is extrapolated beyond its observed values
+    ranges <- map(split(covs[[focal_cont]][in_held], as.character(covs[[marg]])[in_held]), range, na.rm = TRUE)
+    tibble(!!focal_cont := seq(max(map_dbl(ranges, 1)), min(map_dbl(ranges, 2)), length.out = settings$pred_n))
   } else if (is.null(focal_cat)) {
     tibble(!!focal_cont := grid_over(if (settings$restrict_to_observed) covs[[focal_cont]][in_held] else covs[[focal_cont]]))
   } else {

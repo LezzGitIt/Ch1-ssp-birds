@@ -47,11 +47,11 @@ plot_specs <- tribble(
 )
 ## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts and the silvopasture canopy within 300 m (additive: one curve, averaged over habitats), the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
 ## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
-Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits", rip = "add_split_rip_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time", "rip"))
-Lc2711_models <- c("time", "rip")
+Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits", rip = "add_split_rip_f2_inits", time_farm = "add_split_year_farm_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time", "rip", "time_farm"))
+Lc2711_models <- c("time", "rip", "time_farm")
 Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag, slim_ok = TRUE)) else character(0)
 # Figure tags carry the species count, so the two species sets' figures sit side by side
-Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year", rip = "add_split_rip") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
+Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year", rip = "add_split_rip", time_farm = "add_split_year_farm") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
 Lc2711_specs <- tribble(
   ~fit,          ~focal_cont,   ~focal_cat,
   "base",        NA,            "Habitat_split",
@@ -63,6 +63,10 @@ Lc2711_specs <- tribble(
   "time",        current_fits[[Species_set]]$ssp_cov, NA,
   # Habitat contrasts with forest split into non-riparian and riparian forest (additive base model, 2026-12-16)
   "rip",         NA,            "Habitat_split_rip",
+  # Within-farm trend by habitat from the habitat-by-time model with survey date split between and within farms, the preliminary report's time figure (2026-12-16); the between-farm part is held at its mean
+  "time_farm",   "Year_wthin_farm", "Habitat_split",
+  # The same trend averaged over the habitats (weighted by their shares of location-periods), panel a of the report's time figure (2026-12-16)
+  "time_farm",   "Year_wthin_farm", NA,
   "conversion",  NA,           "Habitat_split",
   "conversion",  "Cover_h1500", "Habitat_split",
   "conversion",  current_fits[[Species_set]]$ssp_cov, "Habitat_split",
@@ -76,7 +80,7 @@ if (Run_set == "lc2711") plot_specs <- Lc2711_specs
 Ssp_canopy_path <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
 # Figures go to a subfolder of Fig_root by model family (the land-cover-corrected fits one level further down, by species set): the habitat-conversion model the scenarios use, the earlier scale-of-effect fits, and (any tag not listed) the hinge-coded model set with its multi-panel figures
 Fig_root <- "Figures/Marginal_effects"
-Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(file.path(c("Habitat_conversion", "Base_model", "Base_model", "Base_model"), paste0(Species_set, "spp")), Lc2711_tags[c("conversion", "base", "time", "rip")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
+Fig_subdirs <- c(soe_full1500_f300_cw = "Habitat_conversion", set_names(file.path(c("Habitat_conversion", "Base_model", "Base_model", "Base_model", "Base_model"), paste0(Species_set, "spp")), Lc2711_tags[c("conversion", "base", "time", "rip", "time_farm")]), soe_ctx1500 = "Scale_of_effect", soe_ctx1500_noht = "Scale_of_effect", soe_full1500 = "Scale_of_effect", soe_full1500_f300_rip = "Scale_of_effect")
 Hinge_dir <- file.path(Fig_root, "Hinge_models")
 walk(file.path(Fig_root, unique(c(Fig_subdirs, "Hinge_models"))), \(d) dir.create(d, showWarnings = FALSE, recursive = TRUE))
 # Ring cover, woody canopy height and mean survey date per surveyed row (written by the scale-of-effect script), for the scale-of-effect fits, and the radius their terms use
@@ -94,8 +98,10 @@ show_species <- NULL
 # Predict focal_cont only across the values observed for each plotted level, and for the levels at which non-focal categorical covariates are held (e.g. no pasture points lie inside forest), rather than across the full range
 restrict_to_observed <- TRUE
 # Covariates plotted alone (no focal_cat) as one curve averaged over the habitats (weighted by their shares of location-periods) rather than at the reference habitat: additive terms, which share one logit-scale slope across habitats but whose probability-scale curve depends on the habitat's level
-marginalize_conts <- c("Ssp_cw", "Ssp_cw_ring")
+marginalize_conts <- c("Ssp_cw", "Ssp_cw_ring", "Year_wthin_farm")
 marginalize_over <- "Habitat_split"
+## Averaged curves drawn only over the range every habitat spans (the within-farm date: only forest points reach more than 3 years before their farm's mean date), so no habitat's trend is extrapolated into the average
+shared_range_conts <- "Year_wthin_farm"
 # In-figure caption giving the model tag and plotting conventions; FALSE for figures captioned elsewhere, e.g. in a report
 show_caption <- FALSE
 
@@ -117,14 +123,14 @@ level_labels <- c(Pastizales = "Pasture", Ssp = "Silvopasture", Live_fence = "Li
 level_colors <- c(Pasture = "#eda100", Silvopasture = "#6250d6", `Live fence` = "#a294f0", `Dispersed trees` = "#3d2a9e", Forest = "#008300", `Forest (riparian)` = "#56B4E9")
 axis_labels <- c(
   Dist_forest = "Distance to forest edge (m; negative = inside forest)", Tot_prec = "Annual precipitation (mm)",
-  Year1 = "Year", Survey_date = "Year", Year_cont = "Year", ssp = "Silvopasture within 300 m (%)", Ssp_cw = "Silvopasture canopy within 300 m (%)", Ssp_cw_ring = "Silvopasture canopy 50-300 m from the point (%)", Canopy_cover = "Forest cover within 1 km (%)", Cover_h1500 = "Canopy cover within 1.5 km (%)",
+  Year1 = "Year", Survey_date = "Year", Year_cont = "Year", Year_wthin_farm = "Years from the farm's mean survey date", ssp = "Silvopasture within 300 m (%)", Ssp_cw = "Silvopasture canopy within 300 m (%)", Ssp_cw_ring = "Silvopasture canopy 50-300 m from the point (%)", Canopy_cover = "Forest cover within 1 km (%)", Cover_h1500 = "Canopy cover within 1.5 km (%)",
   Habitat = "Habitat", Pc_start = "Start time (hours after midnight)", Prob_breed = "Breeding probability"
 )
 # Applied after back-transforming: offsets are added (Year1, in fits built before 2026-11-09, is stored as the two-digit first year of the year group; Survey_date is already in decimal years), divisors convert units (Pc_start is in seconds)
 axis_offsets <- c(Year1 = 2000)
 axis_divisors <- c(Pc_start = 3600)
 # Axes labelled in whole years every 2 (time would otherwise get ticks such as 2012.5)
-integer_axes <- c("Year1", "Survey_date", "Year_cont")
+integer_axes <- c("Year1", "Survey_date", "Year_cont", "Year_wthin_farm")
 
 # Load data ---------------------------------------------------------------
 msOcc_l <- readRDS(msOcc_l_path)
@@ -168,6 +174,10 @@ if (response == "occupancy") {
   Fit_raw$Year_cont <- Fit_raw$Survey_date
   covs[names(Fit_raw)] <- map(Fit_raw, \(x) (x - mean(x)) / sd(x))
   scaling <- bind_rows(scaling, tibble(Process = "occupancy", Covariate = names(Fit_raw), Mean = map_dbl(Fit_raw, mean), SD = map_dbl(Fit_raw, sd)))
+  # Mean survey date split into a between-farm part (each farm's mean over its surveyed location-periods) and a within-farm part (the deviation from it), on Year_cont's scale as in spOccupancy_temporal.R; the within-farm part back-transforms to years from the farm's mean date
+  covs$Year_btwn_farm <- ave(covs$Year_cont, covs$Farm_num)
+  covs$Year_wthin_farm <- covs$Year_cont - covs$Year_btwn_farm
+  scaling <- bind_rows(scaling, tibble(Process = "occupancy", Covariate = c("Year_btwn_farm", "Year_wthin_farm"), Mean = c(mean(Fit_raw$Survey_date), 0), SD = sd(Fit_raw$Survey_date)))
 }
 
 # Plot --------------------------------------------------------------------
@@ -178,7 +188,7 @@ plot_settings <- list(
 )
 # NA in plot_specs means no focal variable of that kind
 marginal_plots <- pmap(plot_specs, \(model_tag, Occ_mod_path, focal_cont, focal_cat) {
-  make_marginal_plot(Occ_mod_path, model_tag, if (is.na(focal_cont)) NULL else focal_cont, if (is.na(focal_cat)) NULL else focal_cat, covs, scaling, response, if (is.na(focal_cat) && focal_cont %in% marginalize_conts) modifyList(plot_settings, list(marginalize_cat = marginalize_over)) else plot_settings, file.path(Fig_root, Fig_subdirs[model_tag] %|% "Hinge_models"))
+  make_marginal_plot(Occ_mod_path, model_tag, if (is.na(focal_cont)) NULL else focal_cont, if (is.na(focal_cat)) NULL else focal_cat, covs, scaling, response, if (is.na(focal_cat) && focal_cont %in% marginalize_conts) modifyList(plot_settings, list(marginalize_cat = marginalize_over, marginalize_shared_range = focal_cont %in% shared_range_conts)) else plot_settings, file.path(Fig_root, Fig_subdirs[model_tag] %|% "Hinge_models"))
 }) |> set_names(plot_specs$model_tag)
 
 # Distance to the forest edge ----
