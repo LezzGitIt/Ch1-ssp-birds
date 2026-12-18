@@ -4,7 +4,7 @@
 # Distance to the forest edge is hinge-coded: Dist_open (distance outside forest, 0 in forest) and Dist_inside (depth inside forest, 0 outside), so each side of the edge has its own slope and the habitat contrasts sit at the edge
 # svcTMsPGOcc with svc.cols = 1 is the same model as stMsPGOcc (seeded runs give bit-identical draws, 2026-11-02) but, unlike stMsPGOcc, accepts range.ind (species x location, so clipping is spatial, not seasonal)
 # Last section: forest-point occupancy models for groups of conservation concern, fitted to forest points only on the all-species data (see its configuration block)
-# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_rip, add_split_year, add_split_year_farm, add_split_year_farm_wthin, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
+# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_rip, add_split_hab_ssp, add_split_year, add_split_year_farm, add_split_year_farm_wthin, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
 
 # Load libraries ----
 library(tidyverse)
@@ -165,6 +165,8 @@ occ_formulas$add_split_year_farm_wthin <- ~ Habitat_split * Year_wthin_farm + Ye
 ## Additive model with silvopasture split by type and forest split into non-riparian and riparian forest (user, 2026-12-15): no habitat interactions, so each habitat's contrast is a single coefficient; the only interaction is the scale-of-effect pair
 occ_formulas$add_split_rip <- ~ Habitat_split_rip + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 occ_formulas$add <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
+## Habitat by surrounding silvopasture on the DAG base (user, 2026-12-16): whether the effect of silvopasture canopy in the 50-300 m ring differs by habitat, with only the base model's adjustment set (the habitat-conversion model adds habitat by landscape cover and by rainfall for its scenario predictions, which this question does not need)
+occ_formulas$add_split_hab_ssp <- ~ Habitat_split * Ssp_cw + Tot_prec + Dist_open + Dist_inside + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
 ## Habitat-conversion model with silvopasture split by type (user, 2026-11-27): every habitat interaction of 'full1500_f300_cw' except time, with live fence and dispersed trees each given their own slopes; fitted first, with the unsplit 'full1500_f300_cw' as the fallback if it proves too complex to converge
 occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont
 ## Continuous-land-cover version of the split habitat-conversion model (user, 2026-11-27, on the corrected digitization; a first version on 2026-11-25 ran before the corrections): the habitat labels replaced by the 50 m disc shares of forest, live fence and dispersed-tree canopy (plus intensive silvopasture), each with the interactions the labels have, other land cover as a main effect, pasture the reference, and the distance hinge split at the forest edge by geometry
@@ -246,6 +248,9 @@ Forest_soe_radii_m <- as.numeric(str_remove(str_subset(run_sections, "^soe[0-9]+
 Forest_short <- "short" %in% run_sections
 Forest_smoke_groups <- intersect(str_remove(str_subset(run_sections, "^smoke_"), "^smoke_"), names(Group_factors))
 Forest_run_groups <- union(intersect(run_sections, names(Group_factors)), Forest_smoke_groups)
+## Stop on a run argument that matches no model, group or option, so a misspelled or unwired model fails here instead of finishing without fitting anything
+Unknown_sections <- setdiff(run_sections, c(names(occ_formulas), names(Group_factors), "smoke", "short")) %>% str_subset("^(smoke_.+|soe[0-9]+|fbin[0-9]+|fedge[0-9]+)$", negate = TRUE)
+if (length(Unknown_sections)) stop("Unknown run argument(s): ", paste(Unknown_sections, collapse = ", "))
 
 # Build the temporal list ----
 # Reshape the stacked list (rows = site x time) into the multi-season format of the vignette's hbefTrends data: y is species x site x time x replicate, site-constant occupancy covariates are site vectors, time-varying ones are site x time matrices, detection covariates are site x time x replicate arrays, and coords has one row per site; built once, then read from disk
@@ -454,12 +459,8 @@ if (Start_delay_min > 0 && length(setdiff(run_sections, c("smoke", str_subset(ru
 walk(intersect(str_subset(names(occ_formulas), "^full1500"), run_sections), \(model) fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = lambda_inits))
 
 # Additive models ----
-if ("add" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add, fit_tag("add"), settings = fit_settings, inits = lambda_inits))
-if ("add_split" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split, fit_tag("add_split"), settings = fit_settings, inits = lambda_inits))
-if ("add_split_year" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year, fit_tag("add_split_year"), settings = fit_settings, inits = lambda_inits))
-if ("add_split_year_farm" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year_farm, fit_tag("add_split_year_farm"), settings = fit_settings, inits = lambda_inits))
-if ("add_split_year_farm_wthin" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_year_farm_wthin, fit_tag("add_split_year_farm_wthin"), settings = fit_settings, inits = lambda_inits))
-if ("add_split_rip" %in% run_sections) invisible(fit_temporal(tmsOcc_l, occ_formulas$add_split_rip, fit_tag("add_split_rip"), settings = fit_settings, inits = lambda_inits))
+## Every additive formula in occ_formulas named in run_sections, so a newly added formula needs no line of its own here
+walk(intersect(str_subset(names(occ_formulas), "^full1500", negate = TRUE), run_sections), \(model) fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = lambda_inits))
 
 # Forest-point groups ----
 ## Data subset to forest points and re-standardized before any breeding curve is swapped in (which standardizes over the subset); each group and variant is an independent call, so one failure (or a fit already on disk) does not stop the queue
