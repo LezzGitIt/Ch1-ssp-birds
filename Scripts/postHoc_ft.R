@@ -40,7 +40,11 @@ msOcc_l_path <- paste0("Derived/Rdata/Model_input/Stacked/msOcc_l_meta_", Specie
 
 # Contrasts ---------------------------------------------------------------
 # Species' habitat effects regressed on traits: each silvopasture type (live fence, dispersed trees) vs pasture and vs forest, each on the logit scale within each draw (user, 2026-11-28: the two types separately)
-contrasts <- c("Lf_vs_pasture", "Dt_vs_pasture", "Lf_vs_forest", "Dt_vs_forest")
+## Habitat term of the fit: "Habitat_split" (silvopasture split into live fence and dispersed trees) or "Habitat" (silvopasture as one habitat; the combined-habitat fit for the report's trait figure, user 2026-12-19), and the silvopasture levels it compares, named by their contrast prefix
+Habitat_var <- "Habitat_split"
+Ssp_levels <- list(Habitat_split = c(Lf = "Live_fence", Dt = "Dispersed_trees"), Habitat = c(Ssp = "Ssp"))[[Habitat_var]]
+contrasts <- c(paste0(names(Ssp_levels), "_vs_pasture"), paste0(names(Ssp_levels), "_vs_forest"))
+Contrast_labels <- list(Habitat_split = posthoc_contrast_labels, Habitat = posthoc_contrast_labels_ssp)[[Habitat_var]]
 ### Habitats compared at a distance to the forest edge each one's data support, as in the marginal-effects figures and the report: pasture and silvopasture at a shared distance outside forest, forest at its median depth inside forest
 # A silvopasture type vs pasture is that type's Habitat_split coefficient minus pasture's, as the open habitats share the reference distance and distance enters additively; a type vs forest is (its coefficient + Dist_open slope x reference distance) minus (forest's coefficient + Dist_inside slope x reference depth), since the raw coefficient difference compares them at the forest edge, where no pasture point lies; the reference habitat's coefficient is 0, so the same contrasts come from a fit with pasture or forest as the reference (Meta_gradient rows 88 and 91)
 Ref_open_m <- 100
@@ -230,21 +234,19 @@ if (Fit_local) {
   beta_draws <- as.data.frame(as.matrix(Occ_mod$beta.samples))
   species_draws <- function(term) beta_draws %>% select(starts_with(paste0(term, "-"))) %>% rename_with(~str_remove(., paste0(term, "-")))
   # A habitat's coefficient draws, 0 for the fit's reference habitat
-  habitat_draws <- function(level) if (any(startsWith(names(beta_draws), paste0("Habitat_split", level, "-")))) species_draws(paste0("Habitat_split", level)) else 0
+  habitat_draws <- function(level) if (any(startsWith(names(beta_draws), paste0(Habitat_var, level, "-")))) species_draws(paste0(Habitat_var, level)) else 0
   pasture_draws <- habitat_draws("Pastizales")
   forest_draws <- habitat_draws("Bosque") + species_draws("Dist_inside") * d_in
-  y_draws_l <- list(
-    Lf_vs_pasture = habitat_draws("Live_fence") - pasture_draws,
-    Dt_vs_pasture = habitat_draws("Dispersed_trees") - pasture_draws,
-    Lf_vs_forest = habitat_draws("Live_fence") + species_draws("Dist_open") * d_open - forest_draws,
-    Dt_vs_forest = habitat_draws("Dispersed_trees") + species_draws("Dist_open") * d_open - forest_draws
+  y_draws_l <- c(
+    map(Ssp_levels, \(l) habitat_draws(l) - pasture_draws) |> set_names(paste0(names(Ssp_levels), "_vs_pasture")),
+    map(Ssp_levels, \(l) habitat_draws(l) + species_draws("Dist_open") * d_open - forest_draws) |> set_names(paste0(names(Ssp_levels), "_vs_forest"))
   )
 } else {
   y_draws_l <- Saved_draws$contrast_draws
 }
 y_draws_l <- y_draws_l[contrasts]
-# Species order (and the threatened-species section) from the mean of the two silvopasture types' effects vs pasture
-y_draws <- (y_draws_l$Lf_vs_pasture + y_draws_l$Dt_vs_pasture) / 2
+# Species order (and the threatened-species section) from the mean of the silvopasture levels' effects vs pasture
+y_draws <- reduce(y_draws_l[paste0(names(Ssp_levels), "_vs_pasture")], `+`) / length(Ssp_levels)
 
 # >PCA --------------------------------------------------------------------
 # PCA of bill morph
@@ -389,7 +391,7 @@ write_csv(postHoc_summary, paste0("Derived/Excels/postHoc/postHoc_trait_models_"
 
 ## Coefficient plot of the single-trait and joint models by contrast, named after the occupancy fit
 dir.create("Figures/postHoc_traits", showWarnings = FALSE)
-postHoc_plot <- plot_single_joint(postHoc_summary)
+postHoc_plot <- plot_single_joint(postHoc_summary, Contrast_labels)
 ggsave(paste0("Figures/postHoc_traits/postHoc_trait_models_", sub("\\.rds$", "", basename(Occ_mod_path)), ".png"), postHoc_plot, width = 13, height = 7, bg = "white")
 print(postHoc_plot)
 
@@ -536,7 +538,7 @@ if (run_phylo_regression) {
     phylo_plot <- bind_rows(phylo_summary, select(posthoc_lm, Contrast, Model, Structure, Method, Term, Mean, Lower, Upper)) %>%
       filter(Term != "(Intercept)") %>%
       mutate(Method = factor(recode(Method, Independent = "Independent (lambda = 0)"), levels = names(method_colors)),
-             Contrast = factor(posthoc_contrast_labels[Contrast], levels = posthoc_contrast_labels),
+             Contrast = factor(Contrast_labels[Contrast], levels = Contrast_labels),
              Structure = factor(Structure, levels = c("Single", "Joint"), labels = c("Single-trait models", "Joint model")),
              Label = coalesce(posthoc_term_labels[Term], Term),
              Trait = fct_rev(factor(Label, levels = unique(Label))),

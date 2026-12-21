@@ -48,10 +48,12 @@ plot_specs <- tribble(
 ## Fits on the corrected land cover: the DAG base model (Multi_spp_100 row 145) for the habitat contrasts and the silvopasture canopy within 300 m (additive: one curve, averaged over habitats), the habitat-conversion model with silvopasture split by type (row 144) for the habitat contrasts and one figure per interaction, and the base model plus habitat by time (row 146) for the time trend
 ## Fit names (spOccupancy_temporal.R's fit tags) and which of them to plot, e.g. only the conversion model when the others are not fitted for this species set; each is found by species set and name, whatever its date
 Lc2711_fit_tags <- c(base = "add_split_f2_inits", conversion = "full1500_f300_cw_split_f2_inits", time = "add_split_year_f2_inits", rip = "add_split_rip_f2_inits", time_farm = "add_split_year_farm_f2_inits") %>% paste0(current_fits[[Species_set]]$fit_suffix) %>% set_names(c("base", "conversion", "time", "rip", "time_farm"))
+# The report's time model on all species (Meta_gradient row 96, 2026-12-19): forest reference, landscape rings, habitat by within-farm survey date, one between-farm term and a period random intercept; its name does not follow the suffix pattern above
+if (Species_set == "271") Lc2711_fit_tags[["time_farm"]] <- "add_split_year_farm_wthin_prd_f2_inits_ring_lr_pr_fref"
 Lc2711_models <- c("time", "rip", "time_farm")
 Lc2711_paths <- if (Run_set == "lc2711") map_chr(Lc2711_fit_tags[Lc2711_models], \(tag) find_fit(Species_set, tag, slim_ok = TRUE)) else character(0)
 # Figure tags carry the species count, so the two species sets' figures sit side by side
-Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year", rip = "add_split_rip", time_farm = "add_split_year_farm") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
+Lc2711_tags <- c(base = "add_split", conversion = "full1500_f300_cw_split", time = "add_split_year", rip = "add_split_rip", time_farm = if (Species_set == "271") "add_split_year_farm_wthin_prd" else "add_split_year_farm") %>% map_chr(\(tag) paste0(tag, "_", Species_set))
 Lc2711_specs <- tribble(
   ~fit,          ~focal_cont,   ~focal_cat,
   "base",        NA,            "Habitat_split",

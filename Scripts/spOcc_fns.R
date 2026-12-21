@@ -605,7 +605,13 @@ make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, 
 
   ## Design matrix with exactly the model's columns
   # Stops if a level in the data has no column in the model (e.g. a Mosaic level left in a list whose model was fit without it), which would otherwise be predicted silently as the reference level
-  X0 <- model.matrix(form, data = pred_df)
+  # Each factor's reference is the level without a model column (e.g. forest in a forest-reference fit), set through treatment contrasts so the level order (and the legend) stays as in the data
+  ref_contrasts <- map(set_names(keep(model_vars, \(v) is.factor(covs[[v]]))), \(v) {
+    lv <- levels(covs[[v]])
+    base <- which(!paste0(v, lv) %in% model_cols)
+    if (length(base) == 1) contr.treatment(lv, base = base) else NULL
+  }) %>% compact()
+  X0 <- model.matrix(form, data = pred_df, contrasts.arg = if (length(ref_contrasts) > 0) ref_contrasts)
   # model.matrix() silently drops rows with a missing value (e.g. a reference value left NA)
   if (nrow(X0) != nrow(pred_df)) stop(nrow(pred_df) - nrow(X0), " prediction rows have missing covariate values")
   missing_cols <- setdiff(model_cols, colnames(X0))
@@ -714,6 +720,8 @@ make_marginal_plot <- function(occ_mod, model_tag, focal_cont, focal_cat, covs, 
 ## Post-hoc trait models
 # Display labels for the trait-model contrasts (each silvopasture type vs pasture and vs forest), the trait terms, and the order of the trait models, shared by the post-hoc trait script and the progress report
 posthoc_contrast_labels <- c(Lf_vs_pasture = "(a) Live fences vs. pasture", Dt_vs_pasture = "(b) Dispersed trees vs. pasture", Lf_vs_forest = "(c) Live fences vs. forest", Dt_vs_forest = "(d) Dispersed trees vs. forest")
+# The same for fits with silvopasture as one habitat
+posthoc_contrast_labels_ssp <- c(Ssp_vs_pasture = "(a) Silvopasture vs. pasture", Ssp_vs_forest = "(b) Silvopasture vs. forest")
 posthoc_term_labels <- c(
   Body_size = "Body size (PC1 of mass, tail, tarsus)", HWI = "Hand-wing index", Beak_size = "Beak size (PC1)", Beak_shape = "Beak shape (PC2)",
   Eye_resid = "Eye size relative to body size",
@@ -753,7 +761,7 @@ plot_posthoc_traits <- function(posthoc_summary, contrast_labels = posthoc_contr
     # One row block per trait model, separated by space instead of labelled strips; the caption names the models
     ggplot2::facet_grid(Model ~ Contrast, scales = "free_y", space = "free_y") +
     ggplot2::scale_colour_manual(values = c(`Positive 95` = "#1f5fae", `Positive 90` = "#8db8ea", `Negative 95` = "#b23a0a", `Negative 90` = "#f0a274", `Overlaps zero` = "grey55"), guide = "none") +
-    ggplot2::labs(x = "Change in the silvopasture type's effect (log-odds)", y = NULL) +
+    ggplot2::labs(x = "Change in the species' silvopasture effect (log-odds)", y = NULL) +
     ggplot2::theme_minimal(base_size = 8) +
     ggplot2::theme(strip.text.y = ggplot2::element_blank(), strip.text.x = ggplot2::element_text(face = "bold", hjust = 0, size = 8), panel.spacing.y = ggplot2::unit(6, "pt"), panel.spacing.x = ggplot2::unit(8, "pt"), panel.border = ggplot2::element_rect(fill = NA, colour = "grey85"))
 }
