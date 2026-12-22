@@ -117,6 +117,8 @@ Event_covs_path <- "../Ssp-bird-data-wrangling/Derived/Excels/Event_covs.csv"
 Fit_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 Ring_radius_m <- 1500
 Ssp_canopy_path <- "Derived/Excels/Model_inputs/Ssp_canopy_by_survey.csv"
+## Terrain slope and topographic position of each location (written by the terrain script)
+Terrain_path <- "Derived/Excels/Model_inputs/Terrain_by_location.csv"
 ## Canopy cover counted for intensive silvopasture in the 50 m dispersed-tree share of the continuous-land-cover model, as in the grid classifier (user, 2026-11-26)
 Iss_canopy_weight <- 0.85
 ## Grouping for the between / within split of survey date: Farm_num (19 farms; Farm_join_num would join neighbouring farms)
@@ -150,27 +152,28 @@ swap_landscape_terms <- \(text) reduce2(names(Landscape_terms), Landscape_terms,
 ## Riparian forest indicator added to 'full1500_f300' (user, 2026-11-22): riparian forest points carry most of the high ssp at forest points (mean 14% vs 7.5% at secondary forest points), so the forest-point ssp slope may be picking up forest type; 'full1500_f300_rip' tests whether it shrinks once riparian forest has its own intercept
 ## Canopy-weighted silvopasture cover within 300 m in place of the area-based ssp (user, 2026-11-23): area-based ssp counts a sparse dispersed-tree stand like a dense one and overstates dispersed-tree canopy about threefold; 'full1500_f300_cw' is 'full1500_f300' with ssp replaced by Ssp_cw (dispersed-tree stands weighted by their imagery tree cover, live fences, intensive silvopasture and isolated-tree crowns at 100%, forage banks excluded), the model the landscape-silvopasture scenario would simulate from. The isolated-tree count is left out until its consistency across farms is judged (user, 2026-11-23)
 occ_formulas <- list(
-  full1500_f300_rip = ~ Habitat * (Cover_h1500 + ssp + Tot_prec) + Forest_300 + Riparian + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont,
-  full1500_f300_cw = ~ Habitat * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont
+  full1500_f300_rip = ~ Habitat * (Cover_h1500 + ssp + Tot_prec) + Forest_300 + Riparian + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont + Tpi_500 + Elev_dev,
+  full1500_f300_cw = ~ Habitat * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont + Tpi_500 + Elev_dev
 )
 ## Additive model with silvopasture split by type, the 278-species base model and the one the number of spatial factors is chosen on (user, 2026-11-24): every term additive, and every covariate the causal diagram requires for the direct effect of local habitat and the effect of silvopasture within 300 m (climate, forest within 300 m, landscape forest, time, the distance to the forest edge, and the spatial factors for unmeasured spatial causes); forest cover within 300 m is held so the silvopasture slope compares silvopasture with pasture rather than with forest, and landscape forest enters as 1.5 km canopy cover by woody canopy height, as in the habitat-conversion models
-occ_formulas$add_split <- ~ Habitat_split + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
+occ_formulas$add_split <- ~ Habitat_split + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev
 ## Habitat-specific trend over time on the DAG base (user, 2026-11-27): kept out of the habitat-conversion models because the time interaction does not change their predictions, but a target in its own right
-occ_formulas$add_split_year <- ~ Habitat_split * Year_cont + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
+occ_formulas$add_split_year <- ~ Habitat_split * Year_cont + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev
 ## The habitat-by-time model with survey date split into a between-farm part (each farm's mean survey date) and a within-farm part (each survey's deviation from it), to separate change on the same farms from turnover in which farms were surveyed when (user, 2026-12-15; moved here from the forest-point models, where the 2026-12-02 understory-insectivore fit split by location); if the habitat-by-between-farm terms are too weakly estimated, the fallback is Habitat_split * Year_wthin_farm + Year_btwn_farm (the within-farm trend is the one the question needs by habitat)
-occ_formulas$add_split_year_farm <- ~ Habitat_split * (Year_btwn_farm + Year_wthin_farm) + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
+occ_formulas$add_split_year_farm <- ~ Habitat_split * (Year_btwn_farm + Year_wthin_farm) + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev
 ## Fallback for the between/within-farm model (user, 2026-12-15): only the within-farm trend varies by habitat, the between-farm trend is one community-wide control term per species
-occ_formulas$add_split_year_farm_wthin <- ~ Habitat_split * Year_wthin_farm + Year_btwn_farm + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500
+occ_formulas$add_split_year_farm_wthin <- ~ Habitat_split * Year_wthin_farm + Year_btwn_farm + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev
 ## The DAG base model with silvopasture as one habitat (user, 2026-12-05), so silvopasture's contrasts with pasture and forest are estimated directly rather than averaged over the two types
 ## Additive model with silvopasture split by type and forest split into non-riparian and riparian forest (user, 2026-12-15): no habitat interactions, so each habitat's contrast is a single coefficient; the only interaction is the scale-of-effect pair
-occ_formulas$add_split_rip <- ~ Habitat_split_rip + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
-occ_formulas$add <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
+occ_formulas$add_split_rip <- ~ Habitat_split_rip + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev
+occ_formulas$add <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev
 ## Habitat by surrounding silvopasture on the DAG base (user, 2026-12-16): whether the effect of silvopasture canopy in the 50-300 m ring differs by habitat, with only the base model's adjustment set (the habitat-conversion model adds habitat by landscape cover and by rainfall for its scenario predictions, which this question does not need)
-occ_formulas$add_split_hab_ssp <- ~ Habitat_split * Ssp_cw + Tot_prec + Dist_open + Dist_inside + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont
+occ_formulas$add_split_hab_ssp <- ~ Habitat_split * Ssp_cw + Tot_prec + Dist_open + Dist_inside + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev
 ## Habitat-conversion model with silvopasture split by type (user, 2026-11-27): every habitat interaction of 'full1500_f300_cw' except time, with live fence and dispersed trees each given their own slopes; fitted first, with the unsplit 'full1500_f300_cw' as the fallback if it proves too complex to converge
-occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont
+occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont + Tpi_500 + Elev_dev
 ## Continuous-land-cover version of the split habitat-conversion model (user, 2026-11-27, on the corrected digitization; a first version on 2026-11-25 ran before the corrections): the habitat labels replaced by the 50 m disc shares of forest, live fence and dispersed-tree canopy (plus intensive silvopasture), each with the interactions the labels have, other land cover as a main effect, pasture the reference, and the distance hinge split at the forest edge by geometry
-occ_formulas$full1500_f300_cw_lc50 <- ~ (Forest_50 + Lf_50 + Dtiss_50) * (Cover_h1500 + Ssp_cw + Tot_prec) + Other_50 + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open_geom + Dist_inside_geom + Year_cont
+occ_formulas$full1500_f300_cw_lc50 <- ~ (Forest_50 + Lf_50 + Dtiss_50) * (Cover_h1500 + Ssp_cw + Tot_prec) + Other_50 + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open_geom + Dist_inside_geom + Year_cont + Tpi_500 + Elev_dev
+## Terrain terms in every formula but the logged non-spatial twins (rows 98, 100 and 101): topographic position and within-farm elevation, both required by the time DAG for every estimand (user, 2026-12-20; Meta_gradient row 101); fit names gain _terr
 ## Swap in the chosen silvopasture cover term (the formulas are written with Ssp_cw)
 occ_formulas <- map(occ_formulas, \(f) as.formula(swap_landscape_terms(str_replace_all(deparse1(f), "\\bSsp_cw\\b", Ssp_cov))))
 ## Forest in detection, chosen by run argument (user, 2026-12-02; detectability may be as high at the forest edge as in the open): none = Forest_bin from the habitat label (every fit to 2026-12-01); 'fbin<depth>' (e.g. fbin0) = Forest_bin from geometry, 1 only where the point lies more than <depth> m inside a digitized forest polygon; 'fedge<depth>' (e.g. fedge10) = three levels, open (non-forest label, the reference), forest edge (forest label, at most <depth> m inside the polygon or outside it) and forest interior, as two indicators
@@ -178,8 +181,8 @@ Forest_det_arg <- str_subset(run_sections, "^(fbin|fedge)[0-9]+$")
 stopifnot(length(Forest_det_arg) <= 1)
 Forest_det_def <- if (length(Forest_det_arg)) str_extract(Forest_det_arg, "^[a-z]+") else "label"
 Forest_det_depth_m <- if (length(Forest_det_arg)) as.numeric(str_extract(Forest_det_arg, "[0-9]+$")) else NA
-## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _lr for the landscape rings, _fbin<depth> or _fedge<depth> for the forest detection terms, _pr for the inverse-gamma(1, 0.1) variance priors and _short for the shorter chains
-fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if ("Forest_ring" %in% all.vars(occ_formulas[[model]])) "_lr", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Variance_prior == "ig1") "_pr", if (Chain_length == "short") "_short")
+## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _lr for the landscape rings, _terr for the terrain terms, _fbin<depth> or _fedge<depth> for the forest detection terms, _pr for the inverse-gamma(1, 0.1) variance priors and _short for the shorter chains
+fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if ("Forest_ring" %in% all.vars(occ_formulas[[model]])) "_lr", if (all(c("Tpi_500", "Elev_dev") %in% all.vars(occ_formulas[[model]])) && !str_detect(model, "tpi")) "_terr", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Variance_prior == "ig1") "_pr", if (Chain_length == "short") "_short")
 det.formula <- if (Forest_det_def == "fedge") {
   ~ Forest_edge + Forest_interior + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
 } else {
@@ -374,6 +377,15 @@ oc[[paste0("Height_", Landscape_inner_m, "_", Ring_radius_m)]] <- to_site_period
 
 ## Riparian forest indicator, one value per location
 oc$Riparian <- to_site_period(riparian_forest(Stacked_oc$Habitat, Stacked_oc$Id_survey, Lsm_path, Site_covs_path))
+## Topographic position at 500 m, one value per location, set to 0 on flat ground (relief < 3 m), where it is within FABDEM's error (see the terrain script), untransformed (roughly symmetric: 10th-90th percentile about -8 to 6 m; two hilltop pasture points on La rosania 1 at +26 and +32 m), scaled over the surveyed location-periods
+Terrain_raw <- tibble(Id_survey_no_dc = as.character(Stacked_oc$Id_survey_no_dc)) %>%
+  left_join(read_csv(Terrain_path, col_types = cols(Id_survey_no_dc = "c")), by = "Id_survey_no_dc", relationship = "many-to-one")
+stopifnot(!anyNA(Terrain_raw$Tpi_500_m))
+oc$Tpi_500 <- to_site_period(scale_rows(Terrain_raw$Tpi_500_m))
+## Within-farm elevation deviation: the location's FABDEM elevation minus the mean over its farm's locations, scaled over the surveyed location-periods
+Elev_loc_m <- to_site_period(Terrain_raw$Dem_elev_m)[, 1]
+Elev_dev_m <- matrix(Elev_loc_m - ave(Elev_loc_m, oc$Farm_num), nrow(oc$Tpi_500), ncol(oc$Tpi_500))
+oc$Elev_dev <- (Elev_dev_m - mean(Elev_dev_m[Surveyed_cells])) / sd(Elev_dev_m[Surveyed_cells])
 ## Habitat with silvopasture split by type and forest split into non-riparian forest (Bosque) and riparian forest (Habitat_sub == "Ripario" in the wrangling repo's Site_covs.csv), one value per location
 stopifnot(all(oc$Riparian == oc$Riparian[, 1]))
 oc$Habitat_split_rip <- factor(if_else(oc$Riparian[, 1] == 1, "Riparian", as.character(oc$Habitat_split)), levels = c(levels(oc$Habitat_split), "Riparian"))

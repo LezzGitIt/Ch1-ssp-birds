@@ -103,7 +103,7 @@ lsm_path <- "../Farm_diversity/Derived/Excels/Event_covs_lsm.csv"
 ring_covs_path <- "Derived/Excels/Model_inputs/Scale_of_effect_fit_covs.csv"
 landscape_radius_m <- 1500
 # Terrain slope and topographic position per location (written by the terrain script), for the time DAG's terrain nodes
-terrain_path <- "Derived/Excels/Model_inputs/Terrain_slope_by_location.csv"
+terrain_path <- "Derived/Excels/Model_inputs/Terrain_by_location.csv"
 # Partial correlation (or its categorical analogue) marking a negligible and a substantial dependence
 ci_effect_small <- 0.1
 ci_effect_large <- 0.3
