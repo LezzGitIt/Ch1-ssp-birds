@@ -345,7 +345,8 @@ fit_temporal <- function(data, occ.formula, tag, settings, mcmc = settings$mcmc,
   mod <- if (spatial) {
     spOccupancy::svcTMsPGOcc(occ.formula = occ.formula, det.formula = settings$det.formula, data = data, inits = c(list(z = z.inits), inits), priors = settings$priors, tuning = list(phi = 2), svc.cols = 1, cov.model = "exponential", NNGP = TRUE, n.neighbors = settings$n.neighbors, n.factors = n_factors, n.batch = len$n.batch, batch.length = settings$batch.length, accept.rate = 0.43, ar1 = settings$ar1, n.omp.threads = 1, verbose = TRUE, n.report = 100, n.burn = len$n.burn, n.thin = len$n.thin, n.chains = len$n.chains)
   } else {
-    spOccupancy::tMsPGOcc(occ.formula = occ.formula, det.formula = settings$det.formula, data = data[c("y", "occ.covs", "det.covs")], inits = c(list(z = z.inits), inits), n.batch = len$n.batch, batch.length = settings$batch.length, accept.rate = 0.43, ar1 = settings$ar1, n.omp.threads = 1, verbose = TRUE, n.report = 100, n.burn = len$n.burn, n.thin = len$n.thin, n.chains = len$n.chains)
+    # tMsPGOcc takes no range.ind (and refuses a location whose visits are all missing, so out-of-range cells cannot be masked), so the fit is not range-clipped: a species' non-detections outside its range enter as data; the spatial-process prior (phi.unif) does not apply
+    spOccupancy::tMsPGOcc(occ.formula = occ.formula, det.formula = settings$det.formula, data = data[c("y", "occ.covs", "det.covs")], inits = c(list(z = z.inits), inits), priors = settings$priors[names(settings$priors) != "phi.unif"], n.batch = len$n.batch, batch.length = settings$batch.length, accept.rate = 0.43, ar1 = settings$ar1, n.omp.threads = 1, verbose = TRUE, n.report = 100, n.burn = len$n.burn, n.thin = len$n.thin, n.chains = len$n.chains)
   }
   cat("Finished", tag, format(Sys.time()), "| wall", format(Sys.time() - start), "\n")
   if (!smoke) {

@@ -4,7 +4,7 @@
 # Distance to the forest edge is hinge-coded: Dist_open (distance outside forest, 0 in forest) and Dist_inside (depth inside forest, 0 outside), so each side of the edge has its own slope and the habitat contrasts sit at the edge
 # svcTMsPGOcc with svc.cols = 1 is the same model as stMsPGOcc (seeded runs give bit-identical draws, 2026-11-02) but, unlike stMsPGOcc, accepts range.ind (species x location, so clipping is spatial, not seasonal)
 # Last section: forest-point occupancy models for groups of conservation concern, fitted to forest points only on the all-species data (see its configuration block)
-# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_rip, add_split_hab_ssp, add_split_year, add_split_year_farm, add_split_year_farm_wthin, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
+# Run headless with: nohup caffeinate -is Rscript -e 'source("Scripts/spOccupancy_temporal.R")' <model(s)> > <log> 2>&1 &  (models: add, add_split, add_split_rip, add_split_hab_ssp, add_split_hab_ssp_rip_prd, add_split_year, add_split_year_farm, add_split_year_farm_wthin, add_split_year_farm_wthin_prd, add_year_wthin_rip_prd, add_split_rip_prd, the non-spatial add_year_wthin_rip_prd_farm, add_year_wthin_ripyr_prd_farm, add_year_wthin_rip_prd_farm_tpi and add_year_wthin_rip_prd_farm_tpi_elev, and the habitat-conversion models full1500_f300_rip, full1500_f300_cw, full1500_f300_cw_split and full1500_f300_cw_lc50; smoke for a 10-batch, 1-chain dimension check of every model, smoke_<model> for one; the forest-point groups Forest_all and Understory_insect, with soe<radius> for their scale-of-effect variants, short for the short chains and smoke_<group> for a dimension check); or set Rstudio_sections and source the script in RStudio; source() parses the whole file first, so editing the script during a fit cannot change it
 
 # Load libraries ----
 library(tidyverse)
@@ -140,6 +140,8 @@ run_sections <- if (isTRUE(get0("Build_data_only"))) character(0) else if (!is.n
 
 ## Silvopasture cover term: Ssp_cw (canopy-weighted silvopasture in the whole 300 m disc; the fits to 2026-11-27) or Ssp_cw_ring (the same in the ring from 50 to 300 m, without the point's own disc, so the term describes only the land cover around the point count; user, 2026-11-28: deferred to the next big run of fits, especially the interaction models); ring fits' names gain _ring
 Ssp_cov <- "Ssp_cw_ring"
+## Reference habitat of every habitat factor: "Bosque" (forest; user, 2026-12-18: the report's models, since a pasture reference ties the pooled species-level contrasts and slopes to pasture's, Meta_gradient rows 88 vs 91) or "Pastizales" (pasture; every fit to 2026-12-17); forest-reference fits' names gain _fref
+Reference_habitat <- "Bosque"
 ## Landscape terms in rings (user, 2026-12-16): forest cover in the 50-300 m ring (Forest_ring, from the same polygons as Ssp_cw_ring) and landscape canopy cover and woody canopy height in the ring from Landscape_inner_m out to Ring_radius_m (Cover_300_1500, Height_300_1500), so no landscape term covers the point's own 50 m disc or another term's ring; FALSE keeps the terms of the fits to 2026-12-16 (Forest_300 = forest in the whole 300 m disc, Cover_h1500 / Height_h1500 = the ring from 50 m); the formulas are written with the old names and swapped here, and ring fits' names gain _lr
 Landscape_rings <- TRUE
 Landscape_inner_m <- 300
@@ -163,12 +165,28 @@ occ_formulas$add_split_year <- ~ Habitat_split * Year_cont + Tot_prec + Dist_ope
 occ_formulas$add_split_year_farm <- ~ Habitat_split * (Year_btwn_farm + Year_wthin_farm) + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev
 ## Fallback for the between/within-farm model (user, 2026-12-15): only the within-farm trend varies by habitat, the between-farm trend is one community-wide control term per species
 occ_formulas$add_split_year_farm_wthin <- ~ Habitat_split * Year_wthin_farm + Year_btwn_farm + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev
+## The report's time model (user, 2026-12-18 night): the fallback plus a species-level random intercept for survey period, after the period posterior predictive check found period-level occupancy shocks a linear trend cannot absorb (97-species test, Meta_gradient row 93: period variance about 1 on the logit scale, WAIC 149 lower, slopes nearly unchanged); the between-farm trend stays a control without habitat interaction (user)
+occ_formulas$add_split_year_farm_wthin_prd <- ~ Habitat_split * Year_wthin_farm + Year_btwn_farm + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev + (1 | Period)
+## The report's time model after the time DAG (user, 2026-12-20): silvopasture as one habitat (live fence has only 6-7 locations after 2019), the riparian forest indicator added because River confounds every time estimand and the riparian share of forest locations varies 28-75% across year groups (additive: the DAG needs River adjusted for, not a riparian-specific trend), and no between-farm date term (a confounded cross-farm comparison, not a trend; row 96: -0.20 [-0.59, 0.17])
+occ_formulas$add_year_wthin_rip_prd <- ~ Habitat * Year_wthin_farm + Riparian + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev + (1 | Period)
+## Its non-spatial twin with a farm random intercept in place of the spatial factors (user, 2026-12-20: the two compete for the same between-farm variation)
+occ_formulas$add_year_wthin_rip_prd_farm <- ~ Habitat * Year_wthin_farm + Riparian + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + (1 | Period) + (1 | Farm_num)
+## The non-spatial twin with a riparian-specific within-farm trend (user, 2026-12-20): Riparian:Year_wthin_farm is the riparian minus non-riparian forest slope; a check, since riparian labels at resurveyed locations also come from the 2024-26 water-body field records, so the slope can carry labeling changes as well as a trend
+occ_formulas$add_year_wthin_ripyr_prd_farm <- ~ Habitat * Year_wthin_farm + Riparian * Year_wthin_farm + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Tpi_500 + Elev_dev + (1 | Period) + (1 | Farm_num)
+## The non-spatial twin (Meta_gradient row 98) plus topographic position at 500 m (user, 2026-12-20): the time DAG's TopoPos node, valley vs ridge microclimate, a cause of local habitat, forest within 300 m, landscape canopy, distance to edge, rivers and occupancy, so every estimand's adjustment set needs it; slope keeps only its land-use arrows, which the land-cover covariates close, so it is not in the model (it replaces a slope fit built but never run); one term on the 97 species, compared with row 98 itself
+occ_formulas$add_year_wthin_rip_prd_farm_tpi <- ~ Habitat * Year_wthin_farm + Riparian + Tpi_500 + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + (1 | Period) + (1 | Farm_num)
+## The same plus within-farm elevation deviation (user, 2026-12-20): option (b) of the elevation question, the part of elevation that rainfall (constant within farms) and the farm random intercept cannot absorb; rests largely on La rosania 1
+occ_formulas$add_year_wthin_rip_prd_farm_tpi_elev <- ~ Habitat * Year_wthin_farm + Riparian + Tpi_500 + Elev_dev + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + (1 | Period) + (1 | Farm_num)
 ## The DAG base model with silvopasture as one habitat (user, 2026-12-05), so silvopasture's contrasts with pasture and forest are estimated directly rather than averaged over the two types
 ## Additive model with silvopasture split by type and forest split into non-riparian and riparian forest (user, 2026-12-15): no habitat interactions, so each habitat's contrast is a single coefficient; the only interaction is the scale-of-effect pair
 occ_formulas$add_split_rip <- ~ Habitat_split_rip + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev
+## The same with the species-level period random intercept (user, 2026-12-20), replacing rows 89 and 95 for the report's habitat figure, species effects, NMDS and traits
+occ_formulas$add_split_rip_prd <- ~ Habitat_split_rip + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev + (1 | Period)
 occ_formulas$add <- ~ Habitat + Tot_prec + Dist_open + Dist_inside + Ssp_cw + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev
 ## Habitat by surrounding silvopasture on the DAG base (user, 2026-12-16): whether the effect of silvopasture canopy in the 50-300 m ring differs by habitat, with only the base model's adjustment set (the habitat-conversion model adds habitat by landscape cover and by rainfall for its scenario predictions, which this question does not need)
 occ_formulas$add_split_hab_ssp <- ~ Habitat_split * Ssp_cw + Tot_prec + Dist_open + Dist_inside + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev
+## The same with the riparian forest indicator and the species-level period random intercept (user, 2026-12-21): the simplified DAG needs River for every estimand, habitat x silvopasture within 300 m included, and the period intercept matches the other final fits
+occ_formulas$add_split_hab_ssp_rip_prd <- ~ Habitat_split * Ssp_cw + Riparian + Tot_prec + Dist_open + Dist_inside + Forest_300 + Cover_h1500 * Height_h1500 + Year_cont + Tpi_500 + Elev_dev + (1 | Period)
 ## Habitat-conversion model with silvopasture split by type (user, 2026-11-27): every habitat interaction of 'full1500_f300_cw' except time, with live fence and dispersed trees each given their own slopes; fitted first, with the unsplit 'full1500_f300_cw' as the fallback if it proves too complex to converge
 occ_formulas$full1500_f300_cw_split <- ~ Habitat_split * (Cover_h1500 + Ssp_cw + Tot_prec) + Forest_300 + Cover_h1500 * Height_h1500 + Dist_open + Dist_inside + Year_cont + Tpi_500 + Elev_dev
 ## Continuous-land-cover version of the split habitat-conversion model (user, 2026-11-27, on the corrected digitization; a first version on 2026-11-25 ran before the corrections): the habitat labels replaced by the 50 m disc shares of forest, live fence and dispersed-tree canopy (plus intensive silvopasture), each with the interactions the labels have, other land cover as a main effect, pasture the reference, and the distance hinge split at the forest edge by geometry
@@ -181,8 +199,10 @@ Forest_det_arg <- str_subset(run_sections, "^(fbin|fedge)[0-9]+$")
 stopifnot(length(Forest_det_arg) <= 1)
 Forest_det_def <- if (length(Forest_det_arg)) str_extract(Forest_det_arg, "^[a-z]+") else "label"
 Forest_det_depth_m <- if (length(Forest_det_arg)) as.numeric(str_extract(Forest_det_arg, "[0-9]+$")) else NA
-## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit, _ring for the ring silvopasture cover, _lr for the landscape rings, _terr for the terrain terms, _fbin<depth> or _fedge<depth> for the forest detection terms, _pr for the inverse-gamma(1, 0.1) variance priors and _short for the shorter chains
-fit_tag <- \(model) paste0(model, "_f", N_factors, if (Lambda_start == "earlier_fit") "_inits", if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if ("Forest_ring" %in% all.vars(occ_formulas[[model]])) "_lr", if (all(c("Tpi_500", "Elev_dev") %in% all.vars(occ_formulas[[model]])) && !str_detect(model, "tpi")) "_terr", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Variance_prior == "ig1") "_pr", if (Chain_length == "short") "_short")
+## Models fitted without spatial factors (tMsPGOcc: not range-clipped, so 2.9% of species x location cells outside a species' range enter as non-detections), each with a farm random intercept instead
+Nonspatial_models <- c("add_year_wthin_rip_prd_farm", "add_year_wthin_ripyr_prd_farm", "add_year_wthin_rip_prd_farm_tpi", "add_year_wthin_rip_prd_farm_tpi_elev")
+## Fit name: model, then the factor count, _inits when the loadings start from the earlier fit (neither for non-spatial fits, which end in _nsp), _ring for the ring silvopasture cover, _lr for the landscape rings, _terr for the terrain terms (models whose name already says tpi excepted), _fbin<depth> or _fedge<depth> for the forest detection terms, _pr for the inverse-gamma(1, 0.1) variance priors, _fref for the forest reference and _short for the shorter chains
+fit_tag <- \(model) paste0(model, if (!model %in% Nonspatial_models) paste0("_f", N_factors, if (Lambda_start == "earlier_fit") "_inits"), if ("Ssp_cw_ring" %in% all.vars(occ_formulas[[model]])) "_ring", if ("Forest_ring" %in% all.vars(occ_formulas[[model]])) "_lr", if (all(c("Tpi_500", "Elev_dev") %in% all.vars(occ_formulas[[model]])) && !str_detect(model, "tpi")) "_terr", if (length(Forest_det_arg)) paste0("_", Forest_det_arg), if (Variance_prior == "ig1") "_pr", if (Reference_habitat == "Bosque") "_fref", if (model %in% Nonspatial_models) "_nsp", if (Chain_length == "short") "_short")
 det.formula <- if (Forest_det_def == "fedge") {
   ~ Forest_edge + Forest_interior + Pc_start + I(Pc_start^2) + Prob_breed + Sampling_day_log + (1 | Collector_team_num)
 } else {
@@ -198,17 +218,17 @@ Chain_length <- "long"
 n.neighbors <- 5
 ## Priors: spOccupancy's defaults except the spatial range (effective range 23-25 km) and, with Variance_prior "ig1", inverse-gamma(1, 0.1) on every among-species variance (occupancy and detection) and the collector-team random-effect variance (user, 2026-12-03): the default inverse-gamma(0.1, 0.1) puts two thirds of its mass on among-species SDs above 3 on the logit scale; "default" keeps inverse-gamma(0.1, 0.1) (every fit to 2026-12-03); the community-level means keep the default Normal(0, variance 2.72); ig1 fits' names gain _pr
 Variance_prior <- "ig1"
-priors <- c(list(phi.unif = list(3 / 25e3, 3 / 23e3)), if (Variance_prior == "ig1") list(tau.sq.beta.ig = list(1, 0.1), tau.sq.alpha.ig = list(1, 0.1), sigma.sq.p.ig = list(1, 0.1)))
+priors <- c(list(phi.unif = list(3 / 25e3, 3 / 23e3)), if (Variance_prior == "ig1") list(tau.sq.beta.ig = list(1, 0.1), tau.sq.alpha.ig = list(1, 0.1), sigma.sq.p.ig = list(1, 0.1), sigma.sq.psi.ig = list(1, 0.1)))
 ar1 <- FALSE
 ## Spatial factors: 2 for the 98 species (with 3, factor 2 emptied even when started informative; Multi_spp_100 row 110); 2 for the 278 species (Meta_gradient rows 79-82, 2026-11-26): once mirror-image chains are sign-aligned both factors are informative and converged, and the 3- and 4-factor fits carry the same second axis rotated across their extra factors, with no informative third axis
 N_factors <- 2
 ## Anchor species: spOccupancy fixes the first N_factors species' loadings (1 on their own factor, 0 on later factors) to identify the factors, so they should be common, well-detected species with contrasting habitat use; they move to the front in this order, the rest keep the data list's order, and species beyond N_factors have no effect. Tyrannus melancholicus and Manacus manacus lead the data list (the wrangling script's Order_meta), so the 2-factor fits keep their anchors; Sturnella magna is the pasture species (detected at 43% of pasture location-periods, 3% of forest), Momotus momota and Mesembrinibis cayennensis forest species, Thraupis episcopus a silvopasture-leaning species (user, 2026-11-24)
 Anchor_species <- c("Tyrannus_melancholicus", "Manacus_manacus", "Sturnella_magna", "Milvago_chimachima", "Crotophaga_ani", "Momotus_momota", "Thraupis_episcopus", "Mesembrinibis_cayennensis")
 ## Loadings starting values: "earlier_fit" starts factors 1-2 at an earlier fit's posterior-mean loadings, species that fit lacked and factors beyond 2 at 0; "zero" is spOccupancy's default (all free loadings at 0). spOccupancy uses the same loadings start in every chain, so from "zero" each chain's early path decides the sign of a factor whose anchor loads weakly, and chains can settle in mirror-image modes (the 278-species factor screen, where both anchors load weakly); starting every chain at sign-aligned loadings keeps them in one mode
-## 98 species: the 2-factor signed-distance fit (row 90), where factor 2 was informative, because 2-factor runs started at 0 often collapsed it (Jeff Doser's remedy for loadings that won't converge). 278 species: the 2-factor add_split short fit with its chains sign-aligned to the majority mode (Meta_gradient row 82), written on the laptop from the loadings extracted on the remote (2026-11-26), so it has no source fit here
+## 98 species: the 2-factor signed-distance fit (row 90), where factor 2 was informative, because 2-factor runs started at 0 often collapsed it (Jeff Doser's remedy for loadings that won't converge). 278 species: the 2-factor add_split short fit with its chains sign-aligned to the majority mode (Meta_gradient row 82), written on the laptop from the loadings extracted on the remote (2026-11-26), so it has no source fit here. From 2026-12-20 (user) the 271-species fits start at the loadings of Meta_gradient row 96 (the habitat-by-within-farm-date model), extracted on the remote, where the full fit is
 Lambda_start <- "earlier_fit"
-Lambda_source_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_prec_nofarm_long_f2_2026-11-05.rds", `271` = NA)[[Species_set]]
-Lambda_inits_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_prec_nofarm_long_f2.rds", `271` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_278spp_add_split_f2_aligned.rds")[[Species_set]]
+Lambda_source_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Occ_mod_98spp_prec_nofarm_long_f2_2026-11-05.rds", `271` = "Derived/Rdata/Model_output/Temporal/Occ_mod_271spp_add_split_year_farm_wthin_prd_f2_inits_ring_lr_pr_fref_2026-12-19.rds")[[Species_set]]
+Lambda_inits_path <- c(`97` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_prec_nofarm_long_f2.rds", `271` = "Derived/Rdata/Model_output/Temporal/Loadings/lambda_inits_271spp_add_split_year_farm_wthin_prd_f2.rds")[[Species_set]]
 ## Settings passed to fit_temporal() (spOcc_fns.R); every fit is seeded so a rerun reproduces its draws exactly
 fit_settings <- list(det.formula = det.formula, priors = priors, n.neighbors = n.neighbors, n.factors = N_factors, batch.length = batch.length, ar1 = ar1, mcmc = if (Chain_length == "short") mcmc_short else mcmc_long, out_dir = "Derived/Rdata/Model_output/Temporal", seed = 20261107)
 
@@ -346,6 +366,9 @@ Split_rows <- split_ssp(Stacked_oc$Habitat, Stacked_oc$Id_survey, Lsm_path, Site
 stopifnot(all(tapply(Split_rows, Stacked_oc[[Site_col]], n_distinct) == 1))
 oc$Habitat_split <- Split_rows[match(Site_levels, Stacked_oc[[Site_col]])]
 stopifnot(identical(oc$Habitat_split %in% c("Live_fence", "Dispersed_trees"), as.character(oc$Habitat) == "Ssp"))
+## The chosen reference habitat first (Habitat_split_rip below inherits this order)
+oc$Habitat <- relevel(factor(oc$Habitat), Reference_habitat)
+oc$Habitat_split <- relevel(oc$Habitat_split, Reference_habitat)
 
 ## Mean survey date in decimal years, as 01_Wrangling_ms.R now builds it, scaled over the surveyed location-periods; unsurveyed cells take the period mean
 if (is.null(oc$Survey_date)) {
@@ -408,6 +431,8 @@ stopifnot(!anyNA(Lc50_raw))
 for (v in c("Forest_50", "Lf_50", "Dtiss_50", "Other_50")) oc[[v]] <- to_site_period(Lc50_raw[[v]] / 10)
 ## Hinge terms with forest defined by geometry (point inside a forest polygon, negative distance to the edge) rather than by the habitat label, for models without habitat
 oc[c("Dist_open_geom", "Dist_inside_geom")] <- hinge_distance(Dist_m, Dist_m < 0, Dist_scaling$SD)
+## Survey period index (1-8, Time_levels order) as a location x period matrix, for period random intercepts
+oc$Period <- matrix(seq_along(Time_levels), nrow = length(Site_levels), ncol = length(Time_levels), byrow = TRUE, dimnames = list(Site_levels, Time_levels))
 tmsOcc_l$occ.covs <- oc
 
 ## Forest detection terms from geometry when chosen (location x period values recycled over the visits; NA where no visit was made, like the label-based Forest_bin)
@@ -431,15 +456,18 @@ if (!is.null(tmsOcc_l$range.ind)) tmsOcc_l$range.ind <- tmsOcc_l$range.ind[Speci
 str(tmsOcc_l, max.level = 2)
 
 # Loadings starting values ----
-## Posterior means of the earlier fit's loadings (species x factor), computed once
-if (Lambda_start == "earlier_fit" && !file.exists(Lambda_inits_path)) {
-  if (is.na(Lambda_source_path)) stop("Loadings starting values not found: ", Lambda_inits_path)
+## Posterior means of the earlier fit's loadings (species x factor), computed once on the machine that holds the earlier fit (also when the script is sourced to build the data only, as the remote runner does before its queues start)
+if (Lambda_start == "earlier_fit" && !file.exists(Lambda_inits_path) && isTRUE(file.exists(Lambda_source_path))) {
   Lambda_source <- readRDS(Lambda_source_path)
   saveRDS(matrix(colMeans(Lambda_source$lambda.samples), nrow = length(Lambda_source$sp.names), dimnames = list(Lambda_source$sp.names, NULL)), Lambda_inits_path)
   rm(Lambda_source); gc()
 }
 ## Matched to species by name: the earlier fit's species keep its loadings on factors 1-2, other species and later factors start at 0; spOccupancy requires each anchor's own loading at 1 and its loadings on later factors at 0, and the earlier loadings are relative to its two anchors, so those must stay anchors 1-2 (for 3+ factors the third anchor's loadings on factors 1-2 also start at the earlier fit's values)
-lambda_inits <- if (Lambda_start == "earlier_fit") {
+## Only needed when a spatial model is fitted or smoke-tested, so the non-spatial fits run where the loadings file is missing
+Smoke_models <- if ("smoke" %in% run_sections) names(occ_formulas) else intersect(str_remove(str_subset(run_sections, "^smoke_"), "^smoke_"), names(occ_formulas))
+Spatial_requested <- length(setdiff(union(Smoke_models, intersect(run_sections, names(occ_formulas))), Nonspatial_models)) > 0
+lambda_inits <- if (Lambda_start == "earlier_fit" && Spatial_requested) {
+  if (!file.exists(Lambda_inits_path)) stop("Loadings starting values not found: ", Lambda_inits_path)
   Lambda_earlier <- readRDS(Lambda_inits_path)
   Fit_species <- dimnames(tmsOcc_l$y)[[1]]
   # Species of the earlier fit no longer in the data (below the detection cutoff after a data change) are dropped
@@ -455,9 +483,8 @@ lambda_inits <- if (Lambda_start == "earlier_fit") {
 
 # Smoke test ----
 # 10 batches on 1 chain, nothing saved: catches formula / dimension errors in about a minute per model; not for judging convergence. 'smoke' checks every model, 'smoke_<model>' one
-Smoke_models <- if ("smoke" %in% run_sections) names(occ_formulas) else intersect(str_remove(str_subset(run_sections, "^smoke_"), "^smoke_"), names(occ_formulas))
 walk(Smoke_models, \(model) {
-  fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = lambda_inits, smoke = TRUE)
+  fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = if (!model %in% Nonspatial_models) lambda_inits, spatial = !model %in% Nonspatial_models, smoke = TRUE)
   cat("Smoke fit OK:", model, "\n")
 })
 
@@ -472,7 +499,7 @@ walk(intersect(str_subset(names(occ_formulas), "^full1500"), run_sections), \(mo
 
 # Additive models ----
 ## Every additive formula in occ_formulas named in run_sections, so a newly added formula needs no line of its own here
-walk(intersect(str_subset(names(occ_formulas), "^full1500", negate = TRUE), run_sections), \(model) fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = lambda_inits))
+walk(intersect(str_subset(names(occ_formulas), "^full1500", negate = TRUE), run_sections), \(model) fit_temporal(tmsOcc_l, occ_formulas[[model]], fit_tag(model), settings = fit_settings, inits = if (!model %in% Nonspatial_models) lambda_inits, spatial = !model %in% Nonspatial_models))
 
 # Forest-point groups ----
 ## Data subset to forest points and re-standardized before any breeding curve is swapped in (which standardizes over the subset); each group and variant is an independent call, so one failure (or a fit already on disk) does not stop the queue
